@@ -22,12 +22,21 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Prepare signing keystore
+      - name: Accept Android SDK licenses and install SDK 36.1
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+
+      - name: Prepare signing keystore and env
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
+          [ -f .env ] || cp .env.example .env || touch .env
+
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -41,7 +50,7 @@ jobs:
           fi
 
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
             echo "BUILD_RELEASE=true" >> "$GITHUB_ENV"
           else
             echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
@@ -67,11 +76,11 @@ jobs:
           mkdir -p dist
 
           if [ "$BUILD_RELEASE" = "true" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            $GRADLE_CMD assembleRelease bundleRelease --no-daemon
+            $GRADLE_CMD assembleRelease bundleRelease --no-daemon --no-configuration-cache --stacktrace
             cp app/build/outputs/apk/release/*.apk dist/GharKhata-release.apk
             cp app/build/outputs/bundle/release/*.aab dist/GharKhata-release.aab
           else
-            $GRADLE_CMD assembleDebug bundleDebug --no-daemon
+            $GRADLE_CMD assembleDebug bundleDebug --no-daemon --no-configuration-cache --stacktrace
             cp app/build/outputs/apk/debug/*.apk dist/GharKhata.apk
             cp app/build/outputs/bundle/debug/*.aab dist/GharKhata.aab
           fi
