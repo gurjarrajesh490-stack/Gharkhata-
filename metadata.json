@@ -1,0 +1,6 @@
+{
+  "name": "GharKhata",
+  "description": "Fast, clean Indian household income and expense tracker in ₹ INR with Kamai, Kharcha, Bachat summary, category budgets, visual insights, and local JSON/CSV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

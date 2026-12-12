@@ -1,0 +1,700 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.FamilyTransaction
+import com.example.model.PeriodMode
+import com.example.model.TransactionType
+import com.example.ui.FinanceUiState
+import com.example.ui.components.PeriodControlHeader
+import com.example.ui.theme.LocalFinancialColors
+import com.example.util.IndianFormatUtils
+
+@Composable
+fun DashboardScreen(
+    uiState: FinanceUiState,
+    onPeriodModeChange: (PeriodMode) -> Unit,
+    onStepPeriod: (Int) -> Unit,
+    onSelectMonthYear: (Int, Int) -> Unit,
+    onJumpToToday: () -> Unit,
+    onTypeFilterChange: (TransactionType?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onAddClick: () -> Unit,
+    onTransactionClick: (FamilyTransaction) -> Unit,
+    onOpenBudgets: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var searchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
+
+    val groupedByDate = remember(uiState.filteredTransactions) {
+        uiState.filteredTransactions
+            .groupBy { Triple(it.year, it.month, it.day) }
+            .entries
+            .toList()
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 12.dp,
+            bottom = 104.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item(key = "header") {
+            PeriodControlHeader(
+                title = stringResource(R.string.app_name),
+                subtitle = stringResource(R.string.app_tagline),
+                periodMode = uiState.periodMode,
+                selectedYear = uiState.selectedYear,
+                selectedMonth = uiState.selectedMonth,
+                onPeriodModeChange = onPeriodModeChange,
+                onStepPeriod = onStepPeriod,
+                onSelectMonthYear = onSelectMonthYear,
+                onJumpToToday = onJumpToToday
+            )
+        }
+
+        item(key = "hero_summary") {
+            HeroBalanceCard(
+                periodMode = uiState.periodMode,
+                totalIncomePaise = uiState.totalIncomePaise,
+                totalExpensePaise = uiState.totalExpensePaise,
+                netSavingsPaise = uiState.netSavingsPaise,
+                savingsRatePercent = uiState.savingsRatePercent
+            )
+        }
+
+        if (uiState.budgetExceededCount > 0 || uiState.budgetWarningCount > 0) {
+            item(key = "budget_alert_banner") {
+                BudgetAlertBanner(
+                    exceededCount = uiState.budgetExceededCount,
+                    warningCount = uiState.budgetWarningCount,
+                    monthLabel = IndianFormatUtils.formatShortMonthYear(
+                        uiState.selectedYear,
+                        uiState.selectedMonth
+                    ),
+                    onClick = onOpenBudgets
+                )
+            }
+        }
+
+        item(key = "filter_strip") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterPill(
+                            text = stringResource(R.string.label_all),
+                            selected = uiState.typeFilter == null,
+                            onClick = { onTypeFilterChange(null) },
+                            testTag = "filter_all"
+                        )
+                        FilterPill(
+                            text = stringResource(R.string.label_income_short),
+                            selected = uiState.typeFilter == TransactionType.INCOME,
+                            onClick = { onTypeFilterChange(TransactionType.INCOME) },
+                            testTag = "filter_income"
+                        )
+                        FilterPill(
+                            text = stringResource(R.string.label_expense_short),
+                            selected = uiState.typeFilter == TransactionType.EXPENSE,
+                            onClick = { onTypeFilterChange(TransactionType.EXPENSE) },
+                            testTag = "filter_expense"
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (searchExpanded && uiState.searchQuery.isNotEmpty()) {
+                                onSearchQueryChange("")
+                            }
+                            searchExpanded = !searchExpanded
+                        },
+                        modifier = Modifier.testTag("toggle_search_button")
+                    ) {
+                        Icon(
+                            imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.cd_search_entries),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = searchExpanded) {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text("Search Doodh, Bijli, UPI, Salary...") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null
+                            )
+                        },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_clear_search)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("search_entries_input")
+                    )
+                }
+            }
+        }
+
+        if (groupedByDate.isEmpty()) {
+            item(key = "empty_state") {
+                EmptyLedgerCard(
+                    hasActiveFilter = uiState.typeFilter != null || uiState.searchQuery.isNotBlank(),
+                    onClearFilter = {
+                        onTypeFilterChange(null)
+                        onSearchQueryChange("")
+                        searchExpanded = false
+                    },
+                    onAddClick = onAddClick
+                )
+            }
+        } else {
+            groupedByDate.forEach { (ymd, entries) ->
+                item(key = "date_${ymd.first}_${ymd.second}_${ymd.third}") {
+                    val dayNetPaise = entries.sumOf { tx ->
+                        if (tx.type == TransactionType.INCOME) tx.amountPaise else -tx.amountPaise
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 2.dp, start = 2.dp, end = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = IndianFormatUtils.formatFriendlyDateHeader(ymd.first, ymd.second, ymd.third),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = IndianFormatUtils.formatInr(dayNetPaise, showPlusSign = true),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (dayNetPaise >= 0L) {
+                                LocalFinancialColors.current.income
+                            } else {
+                                LocalFinancialColors.current.expense
+                            }
+                        )
+                    }
+                }
+
+                items(items = entries, key = { it.id }) { tx ->
+                    TransactionRowCard(
+                        transaction = tx,
+                        onClick = { onTransactionClick(tx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBalanceCard(
+    periodMode: PeriodMode,
+    totalIncomePaise: Long,
+    totalExpensePaise: Long,
+    netSavingsPaise: Long,
+    savingsRatePercent: Int
+) {
+    val financialColors = LocalFinancialColors.current
+    val gradientBrush = Brush.linearGradient(
+        colors = listOf(financialColors.heroStart, financialColors.heroEnd)
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(gradientBrush)
+            .drawBehind {
+                // Warm decorative concentric rings in top-right for editorial depth
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.06f),
+                    radius = size.height * 0.65f,
+                    center = Offset(size.width * 0.92f, size.height * 0.12f)
+                )
+                drawCircle(
+                    color = financialColors.heroAccent.copy(alpha = 0.12f),
+                    radius = size.height * 0.36f,
+                    center = Offset(size.width * 0.95f, size.height * 0.08f)
+                )
+            }
+            .padding(20.dp)
+            .testTag("hero_summary_card")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (periodMode == PeriodMode.MONTHLY) {
+                        "Monthly Bachat (Net Balance)"
+                    } else {
+                        "Yearly Bachat (Net Balance)"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+
+                val badgeText = when {
+                    totalIncomePaise == 0L && totalExpensePaise == 0L -> "Fresh Period"
+                    netSavingsPaise >= 0L && totalIncomePaise > 0L -> "$savingsRatePercent% Saved"
+                    else -> "Deficit"
+                }
+                val badgeBg = if (netSavingsPaise >= 0L) {
+                    financialColors.heroAccent.copy(alpha = 0.22f)
+                } else {
+                    Color(0xFFFF6B6B).copy(alpha = 0.28f)
+                }
+                val badgeInk = if (netSavingsPaise >= 0L) Color(0xFFFFE59E) else Color(0xFFFFD6D6)
+
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeInk,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = IndianFormatUtils.formatInr(netSavingsPaise),
+                style = MaterialTheme.typography.displayMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("net_savings_amount")
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Kamai & Kharcha split tiles
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HeroSubStatTile(
+                    label = "Kamai (Income)",
+                    amountText = IndianFormatUtils.formatInr(totalIncomePaise),
+                    icon = Icons.Rounded.ArrowDownward,
+                    iconTint = Color(0xFF6EE7B7),
+                    iconBg = Color(0xFF065F46).copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("total_income_card")
+                )
+                HeroSubStatTile(
+                    label = "Kharcha (Expense)",
+                    amountText = IndianFormatUtils.formatInr(totalExpensePaise),
+                    icon = Icons.Rounded.ArrowUpward,
+                    iconTint = Color(0xFFFCA5A5),
+                    iconBg = Color(0xFF7F1D1D).copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("total_expense_card")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSubStatTile(
+    label: String,
+    amountText: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.11f),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = amountText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetAlertBanner(
+    exceededCount: Int,
+    warningCount: Int,
+    monthLabel: String,
+    onClick: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val isExceeded = exceededCount > 0
+    val containerColor = if (isExceeded) financialColors.dangerContainer else financialColors.warningContainer
+    val accentColor = if (isExceeded) financialColors.danger else financialColors.warning
+
+    val message = buildString {
+        if (exceededCount > 0) {
+            append("$exceededCount ${if (exceededCount == 1) "category" else "categories"} crossed 100% budget")
+        }
+        if (warningCount > 0) {
+            if (isNotEmpty()) append(" · ")
+            append("$warningCount above 80% in $monthLabel")
+        } else {
+            append(" in $monthLabel")
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("budget_alert_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = "Budget alert",
+                tint = accentColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "View budgets",
+                tint = accentColor,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val financialColors = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(100.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        border = if (selected) null else BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .clip(RoundedCornerShape(100.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+        )
+    }
+}
+
+@Composable
+private fun TransactionRowCard(
+    transaction: FamilyTransaction,
+    onClick: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val isIncome = transaction.type == TransactionType.INCOME
+    val amountColor = if (isIncome) financialColors.income else financialColors.expense
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("transaction_card_${transaction.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(transaction.category.accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = transaction.category.icon,
+                    contentDescription = transaction.category.displayName,
+                    tint = transaction.category.accentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = transaction.note.ifBlank { transaction.category.displayName },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = transaction.category.shortName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            text = transaction.paymentMode.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = if (isIncome) {
+                    IndianFormatUtils.formatInr(transaction.amountPaise, showPlusSign = true)
+                } else {
+                    "-${IndianFormatUtils.formatInr(transaction.amountPaise)}"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = amountColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyLedgerCard(
+    hasActiveFilter: Boolean,
+    onClearFilter: () -> Unit,
+    onAddClick: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("empty_ledger_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_empty_ledger_1797086877876),
+                contentDescription = stringResource(R.string.cd_empty_ledger),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth(0.76f)
+                    .height(152.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = if (hasActiveFilter) {
+                    "No matching entries found"
+                } else {
+                    stringResource(R.string.empty_entries_title)
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (hasActiveFilter) {
+                    "Try clearing your search or type filter to see all family records."
+                } else {
+                    stringResource(R.string.empty_entries_subtitle)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = if (hasActiveFilter) onClearFilter else onAddClick,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag("empty_state_cta")
+            ) {
+                if (!hasActiveFilter) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(text = if (hasActiveFilter) "Clear Filters" else "Add First Entry")
+            }
+        }
+    }
+}

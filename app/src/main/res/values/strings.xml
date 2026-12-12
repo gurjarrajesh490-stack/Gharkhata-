@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">GharKhata</string>
+    <string name="app_tagline">Parivar Hisab-Kitab</string>
+    <string name="nav_home">Hisab</string>
+    <string name="nav_insights">Insights</string>
+    <string name="nav_budgets">Budgets</string>
+    <string name="nav_data">Backup</string>
+    <string name="action_add_entry">Add Entry</string>
+    <string name="label_monthly">Monthly</string>
+    <string name="label_yearly">Yearly</string>
+    <string name="label_income_kamai">Kamai (Income)</string>
+    <string name="label_expense_kharcha">Kharcha (Expense)</string>
+    <string name="label_savings_bachat">Bachat (Net Balance)</string>
+    <string name="label_income_short">Kamai</string>
+    <string name="label_expense_short">Kharcha</string>
+    <string name="label_all">All</string>
+    <string name="empty_entries_title">No entries yet for this period</string>
+    <string name="empty_entries_subtitle">Tap + Add Entry to record your family Kamai or Kharcha in ₹ INR.</string>
+    <string name="cd_previous_period">Previous period</string>
+    <string name="cd_next_period">Next period</string>
+    <string name="cd_pick_period">Choose month or year</string>
+    <string name="cd_search_entries">Search entries</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_delete_entry">Delete entry</string>
+    <string name="cd_empty_ledger">Illustrated family ledger notebook with rupee coin and marigold</string>
+</resources>
