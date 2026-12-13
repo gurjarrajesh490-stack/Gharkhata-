@@ -227,14 +227,14 @@ fun DashboardScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilterPill(
@@ -257,34 +257,65 @@ fun DashboardScreen(
                         )
                     }
 
-                    if (uiState.filteredTransactions.isNotEmpty()) {
-                        SelectModePill(
-                            active = selectionMode,
-                            onClick = {
-                                if (selectionMode) {
-                                    selectionMode = false
-                                    selectedIds = emptySet()
-                                } else {
-                                    selectionMode = true
-                                }
-                            }
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(5.dp))
 
-                    IconButton(
-                        onClick = {
-                            if (searchExpanded && uiState.searchQuery.isNotEmpty()) {
-                                onSearchQueryChange("")
-                            }
-                            searchExpanded = !searchExpanded
-                        },
-                        modifier = Modifier.testTag("toggle_search_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = stringResource(R.string.cd_search_entries),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (uiState.filteredTransactions.isNotEmpty()) {
+                            SelectModePill(
+                                active = selectionMode,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectionMode = false
+                                        selectedIds = emptySet()
+                                    } else {
+                                        selectionMode = true
+                                    }
+                                }
+                            )
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = if (searchExpanded) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (searchExpanded) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalFinancialColors.current.cardBorder
+                                }
+                            ),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (searchExpanded && uiState.searchQuery.isNotEmpty()) {
+                                        onSearchQueryChange("")
+                                    }
+                                    searchExpanded = !searchExpanded
+                                }
+                                .testTag("toggle_search_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.cd_search_entries),
+                                    tint = if (searchExpanded) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -897,9 +928,12 @@ private fun FilterPill(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
         )
     }
 }
@@ -924,22 +958,23 @@ private fun SelectModePill(
             .testTag("toggle_select_mode_button")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Checklist,
                 contentDescription = stringResource(R.string.cd_toggle_select_mode),
                 tint = contentColor,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = stringResource(R.string.action_select),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
