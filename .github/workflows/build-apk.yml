@@ -33,15 +33,21 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           [ -f .env ] || cp .env.example .env || touch .env
 
+          KEY_SOURCE=""
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            KEY_SOURCE="repo:debug.keystore.base64"
           elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            KEY_SOURCE="secret:DEBUG_KEYSTORE_BASE64"
+          elif git fetch origin gharkhata-signing-store --depth=1 2>/dev/null; then
+            git show origin/gharkhata-signing-store:debug.keystore.base64 | tr -d '\r\n ' | base64 -d > debug.keystore
+            KEY_SOURCE="branch:gharkhata-signing-store"
           elif [ ! -f debug.keystore ]; then
-            echo "WARNING: debug.keystore.base64 not found; generating fallback keystore."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -50,15 +56,33 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=GharKhata,O=GharKhata,C=IN"
+            KEY_SOURCE="generated-and-saved"
+            TMP_KEY_DIR="$(mktemp -d)"
+            base64 -w 0 debug.keystore > "$TMP_KEY_DIR/debug.keystore.base64"
+            (
+              cd "$TMP_KEY_DIR"
+              git init -b gharkhata-signing-store
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add debug.keystore.base64
+              git commit -m "Persist consistent APK signing key for in-place updates"
+              git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+              git push origin gharkhata-signing-store
+            ) || echo "Warning: could not persist signing branch"
           fi
 
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
             echo "BUILD_RELEASE=true" >> "$GITHUB_ENV"
+            KEY_SOURCE="secret:KEYSTORE_BASE64"
           else
             echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
           fi
+
+          CERT_SHA256="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//' || echo 'release-key')"
+          echo "KEY_SOURCE=$KEY_SOURCE" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$CERT_SHA256" >> "$GITHUB_ENV"
 
           NEXT_VERSION_CODE=$((3 + GITHUB_RUN_NUMBER))
           echo "APP_VERSION_CODE=$NEXT_VERSION_CODE" >> "$GITHUB_ENV"
@@ -113,9 +137,11 @@ jobs:
           tag_name: v1.3.${{ github.run_number }}
           name: GharKhata v1.3.${{ github.run_number }}
           body: |
-            Direct download files for **GharKhata v1.3.${{ github.run_number }}** (In-place update — purane app ko delete kiye bina seedha update karein, sara data safe rahega):
+            Direct download files for **GharKhata v1.3.${{ github.run_number }}** (VersionCode: `${{ env.APP_VERSION_CODE }}`):
             - **APK** (Android phone par seedha update/install karne ke liye)
             - **AAB** (Google Play Store bundle format)
+            - Signing Key Source: `${{ env.KEY_SOURCE }}`
+            - Signature SHA-256: `${{ env.CERT_SHA256 }}`
           make_latest: true
           files: |
             dist/*.apk
