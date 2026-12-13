@@ -355,6 +355,13 @@ fun GharKhataApp(
                                     )
                                 }
                             },
+                            onShareSelectedTransactions = { selected ->
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Kharcha Receipt",
+                                    body = viewModel.buildSelectedTransactionsReceiptShareText(selected)
+                                )
+                            },
                             onAddPlanClick = {
                                 editingPlanItem = null
                                 showPlanSheet = true

@@ -27,5 +27,11 @@
     <string name="cd_close">Close</string>
     <string name="cd_delete_entry">Delete entry</string>
     <string name="cd_share_kharcha">Share kharcha summary</string>
+    <string name="action_select">Select</string>
+    <string name="action_select_all">All</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_share">Share</string>
+    <string name="cd_toggle_select_mode">Select entries to share</string>
+    <string name="cd_cancel_selection">Cancel selection</string>
     <string name="cd_empty_ledger">Illustrated family ledger notebook with rupee coin and marigold</string>
 </resources>

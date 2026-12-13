@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +32,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -35,6 +41,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +99,7 @@ fun DashboardScreen(
     onTransactionClick: (FamilyTransaction) -> Unit,
     onOpenBudgets: () -> Unit,
     onShareKharcha: () -> Unit,
+    onShareSelectedTransactions: (List<FamilyTransaction>) -> Unit,
     onAddPlanClick: () -> Unit,
     onEditPlanItem: (NextDayPlanItem) -> Unit,
     onMarkBoughtOrUpdatePayment: (NextDayPlanItem) -> Unit,
@@ -96,6 +107,27 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+
+    val selectedTransactions = remember(uiState.filteredTransactions, selectedIds) {
+        uiState.filteredTransactions.filter { it.id in selectedIds }
+    }
+    val selectedTotalPaise = remember(selectedTransactions) {
+        selectedTransactions.sumOf { it.amountPaise }
+    }
+
+    LaunchedEffect(uiState.homeSubTab, uiState.filteredTransactions.isEmpty()) {
+        if (uiState.homeSubTab != HomeSubTab.HISAB || uiState.filteredTransactions.isEmpty()) {
+            selectionMode = false
+            selectedIds = emptySet()
+        }
+    }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
 
     val groupedByDate = remember(uiState.filteredTransactions) {
         uiState.filteredTransactions
@@ -156,7 +188,15 @@ fun DashboardScreen(
                         totalExpensePaise = uiState.totalExpensePaise,
                         netSavingsPaise = uiState.netSavingsPaise,
                         savingsRatePercent = uiState.savingsRatePercent,
-                        onShareKharcha = onShareKharcha
+                        onShareKharcha = {
+                            if (selectionMode && selectedTransactions.isNotEmpty()) {
+                                onShareSelectedTransactions(selectedTransactions)
+                                selectionMode = false
+                                selectedIds = emptySet()
+                            } else {
+                                onShareKharcha()
+                            }
+                        }
                     )
                 }
 
@@ -187,10 +227,16 @@ fun DashboardScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         FilterPill(
                             text = stringResource(R.string.label_all),
                             selected = uiState.typeFilter == null,
@@ -208,6 +254,20 @@ fun DashboardScreen(
                             selected = uiState.typeFilter == TransactionType.EXPENSE,
                             onClick = { onTypeFilterChange(TransactionType.EXPENSE) },
                             testTag = "filter_expense"
+                        )
+                    }
+
+                    if (uiState.filteredTransactions.isNotEmpty()) {
+                        SelectModePill(
+                            active = selectionMode,
+                            onClick = {
+                                if (selectionMode) {
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                } else {
+                                    selectionMode = true
+                                }
+                            }
                         )
                     }
 
@@ -234,6 +294,36 @@ fun DashboardScreen(
                     testTagPrefix = "hisab",
                     onFilterChange = onDateFilterChange
                 )
+
+                AnimatedVisibility(visible = selectionMode && uiState.filteredTransactions.isNotEmpty()) {
+                    val allVisibleSelected =
+                        selectedTransactions.size == uiState.filteredTransactions.size &&
+                            uiState.filteredTransactions.isNotEmpty()
+                    InlineSelectionShareBar(
+                        selectedCount = selectedTransactions.size,
+                        totalVisibleCount = uiState.filteredTransactions.size,
+                        selectedTotalPaise = selectedTotalPaise,
+                        allSelected = allVisibleSelected,
+                        onToggleSelectAll = {
+                            selectedIds = if (allVisibleSelected) {
+                                emptySet()
+                            } else {
+                                uiState.filteredTransactions.map { it.id }.toSet()
+                            }
+                        },
+                        onShareSelected = {
+                            if (selectedTransactions.isNotEmpty()) {
+                                onShareSelectedTransactions(selectedTransactions)
+                                selectionMode = false
+                                selectedIds = emptySet()
+                            }
+                        },
+                        onCancel = {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        }
+                    )
+                }
 
                 AnimatedVisibility(visible = searchExpanded) {
                     OutlinedTextField(
@@ -312,9 +402,22 @@ fun DashboardScreen(
                 }
 
                 items(items = entries, key = { it.id }) { tx ->
+                    val isSelected = tx.id in selectedIds
                     TransactionRowCard(
                         transaction = tx,
-                        onClick = { onTransactionClick(tx) }
+                        selectionMode = selectionMode,
+                        selected = isSelected,
+                        onClick = {
+                            if (selectionMode) {
+                                selectedIds = if (isSelected) selectedIds - tx.id else selectedIds + tx.id
+                            } else {
+                                onTransactionClick(tx)
+                            }
+                        },
+                        onLongClick = {
+                            selectionMode = true
+                            selectedIds = selectedIds + tx.id
+                        }
                     )
                 }
             }
@@ -796,28 +899,211 @@ private fun FilterPill(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
         )
     }
 }
 
 @Composable
+private fun SelectModePill(
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val bgColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val borderColor = if (active) MaterialTheme.colorScheme.primary else financialColors.cardBorder
+
+    Surface(
+        shape = RoundedCornerShape(100.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .clip(RoundedCornerShape(100.dp))
+            .clickable(onClick = onClick)
+            .testTag("toggle_select_mode_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Checklist,
+                contentDescription = stringResource(R.string.cd_toggle_select_mode),
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = stringResource(R.string.action_select),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineSelectionShareBar(
+    selectedCount: Int,
+    totalVisibleCount: Int,
+    selectedTotalPaise: Long,
+    allSelected: Boolean,
+    onToggleSelectAll: () -> Unit,
+    onShareSelected: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("inline_selection_share_bar")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (selectedCount == 0) {
+                            "Kharcha select karein ($totalVisibleCount entries)"
+                        } else {
+                            "$selectedCount selected · ${IndianFormatUtils.formatInr(selectedTotalPaise)}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Jitne entry share karne hain un par tick lagayein",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("inline_cancel_selection_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_cancel_selection),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onToggleSelectAll)
+                        .testTag("inline_select_all_button")
+                ) {
+                    Text(
+                        text = if (allSelected) {
+                            stringResource(R.string.action_clear)
+                        } else {
+                            "Select All ($totalVisibleCount)"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+
+                Button(
+                    onClick = onShareSelected,
+                    enabled = selectedCount > 0,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("inline_share_selected_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (selectedCount > 0) {
+                            "${stringResource(R.string.action_share)} ($selectedCount)"
+                        } else {
+                            stringResource(R.string.action_share)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun TransactionRowCard(
     transaction: FamilyTransaction,
-    onClick: () -> Unit
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
     val isIncome = transaction.type == TransactionType.INCOME
     val amountColor = if (isIncome) financialColors.income else financialColors.expense
+    val cardColor = if (selectionMode && selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val cardBorderColor = if (selectionMode && selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        financialColors.cardBorder
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, financialColors.cardBorder),
+        color = cardColor,
+        border = BorderStroke(if (selectionMode && selected) 1.5.dp else 1.dp, cardBorderColor),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("transaction_card_${transaction.id}")
     ) {
         Row(
@@ -826,6 +1112,21 @@ private fun TransactionRowCard(
                 .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            AnimatedVisibility(visible = selectionMode) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onClick() },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MaterialTheme.colorScheme.primary,
+                            checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.testTag("transaction_checkbox_${transaction.id}")
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .size(44.dp)
