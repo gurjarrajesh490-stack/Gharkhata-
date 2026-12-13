@@ -11,6 +11,7 @@ import com.example.model.PaymentMode
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharType
+import com.example.ui.FinanceViewModel
 import com.example.util.IndianFormatUtils
 import com.example.util.WhatsAppHelper
 import org.junit.Assert.assertEquals
@@ -69,6 +70,46 @@ class IndianFormatAndBackupTest {
         assertFalse(range.contains(dec13))
         assertEquals("05 Dec – 12 Dec", range.label)
         assertEquals("12 Dec 2026", IndianFormatUtils.formatDateRangeLabel(dec12, dec12))
+    }
+
+    @Test
+    fun selectedKharchaReceiptFormat_matchesSingleAndMultipleItems() {
+        val item1 = FamilyTransaction(
+            id = 1L,
+            type = TransactionType.EXPENSE,
+            amountPaise = 1_000_00L,
+            category = HouseholdCategory.MILK_DAILY,
+            paymentMode = PaymentMode.UPI,
+            year = 2026,
+            month = 12,
+            day = 13,
+            dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13),
+            note = ""
+        )
+        val item2 = FamilyTransaction(
+            id = 2L,
+            type = TransactionType.EXPENSE,
+            amountPaise = 500_00L,
+            category = HouseholdCategory.GROCERIES,
+            paymentMode = PaymentMode.UPI,
+            year = 2026,
+            month = 12,
+            day = 13,
+            dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13),
+            note = ""
+        )
+
+        val single = FinanceViewModel.formatSelectedTransactionsReceipt(listOf(item2))
+        assertTrue(single.startsWith("GharKhata Kharcha Receipt\nAmount: ₹500"))
+        assertTrue(single.contains("Category: Groceries & Kirana"))
+        assertTrue(single.contains("Payment Mode: UPI"))
+        assertTrue(single.contains("Date: 13 Dec 2026"))
+
+        val multi = FinanceViewModel.formatSelectedTransactionsReceipt(listOf(item1, item2))
+        assertTrue(multi.contains("GharKhata Kharcha Receipt (2 Items)"))
+        assertTrue(multi.contains("1. Amount: ₹1,000"))
+        assertTrue(multi.contains("2. Amount: ₹500"))
+        assertTrue(multi.contains("Total Kharcha: ₹1,500"))
     }
 
     @Test

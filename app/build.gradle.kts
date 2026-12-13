@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.gharkhata.rkvnmp"
     minSdk = 24
     targetSdk = 36
-    versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(2) ?: 2
-    versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2"
+    versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(3) ?: 3
+    versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

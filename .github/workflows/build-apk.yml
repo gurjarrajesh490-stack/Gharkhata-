@@ -60,9 +60,9 @@ jobs:
             echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
           fi
 
-          NEXT_VERSION_CODE=$((2 + GITHUB_RUN_NUMBER))
+          NEXT_VERSION_CODE=$((3 + GITHUB_RUN_NUMBER))
           echo "APP_VERSION_CODE=$NEXT_VERSION_CODE" >> "$GITHUB_ENV"
-          echo "APP_VERSION_NAME=1.2.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=1.3.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -110,10 +110,10 @@ jobs:
       - name: Publish direct download GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.${{ github.run_number }}
-          name: GharKhata v1.2.${{ github.run_number }}
+          tag_name: v1.3.${{ github.run_number }}
+          name: GharKhata v1.3.${{ github.run_number }}
           body: |
-            Direct download files for **GharKhata v1.2.${{ github.run_number }}** (In-place update — purane app ko delete kiye bina seedha update karein, sara data safe rahega):
+            Direct download files for **GharKhata v1.3.${{ github.run_number }}** (In-place update — purane app ko delete kiye bina seedha update karein, sara data safe rahega):
             - **APK** (Android phone par seedha update/install karne ke liye)
             - **AAB** (Google Play Store bundle format)
           make_latest: true

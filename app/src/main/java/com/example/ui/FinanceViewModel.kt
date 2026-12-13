@@ -479,21 +479,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }.trimEnd()
     }
 
-    fun buildSingleTransactionShareText(tx: FamilyTransaction): String {
-        val dateStr = IndianFormatUtils.formatFullDate(tx.year, tx.month, tx.day)
-        return buildString {
-            appendLine("GharKhata ${tx.type.hinglishLabel} Receipt")
-            appendLine("Amount: ${IndianFormatUtils.formatInr(tx.amountPaise)}")
-            appendLine("Category: ${tx.category.displayName}")
-            if (tx.customerName.isNotBlank()) {
-                appendLine("Customer: ${tx.customerName}")
-            }
-            appendLine("Payment Mode: ${tx.paymentMode.label}")
-            appendLine("Date: $dateStr")
-            if (tx.note.isNotBlank()) {
-                appendLine("Note: ${tx.note}")
-            }
-        }.trimEnd()
+    fun buildSingleTransactionShareText(tx: FamilyTransaction): String =
+        formatSingleTransactionReceipt(tx)
+
+    fun buildSelectedTransactionsReceiptShareText(selected: List<FamilyTransaction>): String {
+        if (selected.isEmpty()) return buildPeriodKharchaShareText()
+        return formatSelectedTransactionsReceipt(selected)
     }
 
     fun buildWhatsAppUdharReminderText(summary: CustomerUdharSummary): String {
@@ -949,6 +940,63 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             points
+        }
+    }
+
+    companion object {
+        fun formatSingleTransactionReceipt(tx: FamilyTransaction): String {
+            val dateStr = IndianFormatUtils.formatFullDate(tx.year, tx.month, tx.day)
+            return buildString {
+                appendLine("GharKhata ${tx.type.hinglishLabel} Receipt")
+                appendLine("Amount: ${IndianFormatUtils.formatInr(tx.amountPaise)}")
+                appendLine("Category: ${tx.category.displayName}")
+                if (tx.customerName.isNotBlank()) {
+                    appendLine("Customer: ${tx.customerName}")
+                }
+                appendLine("Payment Mode: ${tx.paymentMode.label}")
+                appendLine("Date: $dateStr")
+                if (tx.note.isNotBlank()) {
+                    appendLine("Note: ${tx.note}")
+                }
+            }.trimEnd()
+        }
+
+        fun formatSelectedTransactionsReceipt(selected: List<FamilyTransaction>): String {
+            if (selected.isEmpty()) return ""
+            if (selected.size == 1) return formatSingleTransactionReceipt(selected.first())
+
+            val allExpense = selected.all { it.type == TransactionType.EXPENSE }
+            val allIncome = selected.all { it.type == TransactionType.INCOME }
+            val headerLabel = when {
+                allExpense -> "Kharcha"
+                allIncome -> "Kamai"
+                else -> "Hisab"
+            }
+            val totalPaise = selected.sumOf { it.amountPaise }
+
+            return buildString {
+                appendLine("GharKhata $headerLabel Receipt (${selected.size} Items)")
+                appendLine("-----------------------------")
+                selected.forEachIndexed { index, tx ->
+                    val dateStr = IndianFormatUtils.formatFullDate(tx.year, tx.month, tx.day)
+                    val typeTag = if (!allExpense && !allIncome) " (${tx.type.hinglishLabel})" else ""
+                    appendLine("${index + 1}. Amount: ${IndianFormatUtils.formatInr(tx.amountPaise)}$typeTag")
+                    appendLine("   Category: ${tx.category.displayName}")
+                    if (tx.customerName.isNotBlank()) {
+                        appendLine("   Customer: ${tx.customerName}")
+                    }
+                    appendLine("   Payment Mode: ${tx.paymentMode.label}")
+                    appendLine("   Date: $dateStr")
+                    if (tx.note.isNotBlank()) {
+                        appendLine("   Note: ${tx.note}")
+                    }
+                    if (index != selected.lastIndex) {
+                        appendLine()
+                    }
+                }
+                appendLine("-----------------------------")
+                appendLine("Total $headerLabel: ${IndianFormatUtils.formatInr(totalPaise)}")
+            }.trimEnd()
         }
     }
 }

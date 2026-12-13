@@ -70,12 +70,14 @@ import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
+import com.example.model.PeriodMode
 import com.example.model.UdharEntry
 import com.example.model.UdharType
 import com.example.ui.components.AddEditNextDayPlanSheet
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.AddEditUdharSheet
 import com.example.ui.components.ConfirmPurchasePaymentSheet
+import com.example.ui.components.ShareKharchaSelectorSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DataSettingsScreen
@@ -166,6 +168,7 @@ fun GharKhataApp(
     var editingPlanItem by remember { mutableStateOf<NextDayPlanItem?>(null) }
     var paymentSheetPlanItem by remember { mutableStateOf<NextDayPlanItem?>(null) }
     var pendingNotificationPayment by remember { mutableStateOf<PendingNotificationPayment?>(null) }
+    var showShareKharchaSheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -342,11 +345,15 @@ fun GharKhataApp(
                             },
                             onOpenBudgets = { viewModel.selectTab(AppTab.BUDGETS) },
                             onShareKharcha = {
-                                sharePlainText(
-                                    context = context,
-                                    subject = "GharKhata Kharcha Summary",
-                                    body = viewModel.buildPeriodKharchaShareText()
-                                )
+                                if (uiState.filteredTransactions.isNotEmpty()) {
+                                    showShareKharchaSheet = true
+                                } else {
+                                    sharePlainText(
+                                        context = context,
+                                        subject = "GharKhata Kharcha Summary",
+                                        body = viewModel.buildPeriodKharchaShareText()
+                                    )
+                                }
                             },
                             onAddPlanClick = {
                                 editingPlanItem = null
@@ -415,11 +422,15 @@ fun GharKhataApp(
                             onJumpToToday = viewModel::jumpToCurrentPeriod,
                             onDateFilterChange = viewModel::setTransactionDateFilter,
                             onShareKharcha = {
-                                sharePlainText(
-                                    context = context,
-                                    subject = "GharKhata Kharcha Report",
-                                    body = viewModel.buildPeriodKharchaShareText()
-                                )
+                                if (uiState.periodTransactions.isNotEmpty()) {
+                                    showShareKharchaSheet = true
+                                } else {
+                                    sharePlainText(
+                                        context = context,
+                                        subject = "GharKhata Kharcha Report",
+                                        body = viewModel.buildPeriodKharchaShareText()
+                                    )
+                                }
                             },
                             modifier = constrainedModifier
                         )
@@ -735,6 +746,40 @@ fun GharKhataApp(
                             noteOverride = note
                         )
                     }
+                }
+            )
+        }
+
+        if (showShareKharchaSheet) {
+            val candidates = if (uiState.selectedTab == AppTab.HOME && uiState.filteredTransactions.isNotEmpty()) {
+                uiState.filteredTransactions
+            } else {
+                uiState.periodTransactions
+            }
+            val periodSubtitle = uiState.transactionDateFilter?.label ?: if (uiState.periodMode == PeriodMode.MONTHLY) {
+                IndianFormatUtils.formatMonthYear(uiState.selectedYear, uiState.selectedMonth)
+            } else {
+                "Year ${uiState.selectedYear}"
+            }
+            ShareKharchaSelectorSheet(
+                transactions = candidates,
+                periodSubtitle = periodSubtitle,
+                onDismiss = { showShareKharchaSheet = false },
+                onShareSelected = { selected ->
+                    showShareKharchaSheet = false
+                    sharePlainText(
+                        context = context,
+                        subject = "GharKhata Kharcha Receipt",
+                        body = viewModel.buildSelectedTransactionsReceiptShareText(selected)
+                    )
+                },
+                onShareFullSummary = {
+                    showShareKharchaSheet = false
+                    sharePlainText(
+                        context = context,
+                        subject = "GharKhata Kharcha Summary",
+                        body = viewModel.buildPeriodKharchaShareText()
+                    )
                 }
             )
         }
