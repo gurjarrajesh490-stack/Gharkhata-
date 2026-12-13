@@ -15,6 +15,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY dateMillis DESC, id DESC")
     suspend fun getAllTransactionsSnapshot(): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    suspend fun getTransactionById(id: Long): TransactionEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(entity: TransactionEntity): Long
 
@@ -50,4 +53,58 @@ interface BudgetDao {
 
     @Query("DELETE FROM category_budgets")
     suspend fun deleteAllBudgets()
+}
+
+@Dao
+interface UdharDao {
+    @Query("SELECT * FROM udhar_entries ORDER BY dateMillis DESC, id DESC")
+    fun observeAllUdhar(): Flow<List<UdharEntryEntity>>
+
+    @Query("SELECT * FROM udhar_entries ORDER BY dateMillis DESC, id DESC")
+    suspend fun getAllUdharSnapshot(): List<UdharEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUdhar(entity: UdharEntryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<UdharEntryEntity>)
+
+    @Update
+    suspend fun updateUdhar(entity: UdharEntryEntity)
+
+    @Query("DELETE FROM udhar_entries WHERE id = :id")
+    suspend fun deleteUdharById(id: Long)
+
+    @Query("DELETE FROM udhar_entries")
+    suspend fun deleteAllUdhar()
+}
+
+@Dao
+interface NextDayPlanDao {
+    @Query("SELECT * FROM next_day_plans ORDER BY isPurchased ASC, needsPaymentUpdate DESC, planDateMillis ASC, id DESC")
+    fun observeAllPlans(): Flow<List<NextDayPlanEntity>>
+
+    @Query("SELECT * FROM next_day_plans ORDER BY planDateMillis DESC, id DESC")
+    suspend fun getAllPlansSnapshot(): List<NextDayPlanEntity>
+
+    @Query("SELECT * FROM next_day_plans WHERE id = :id LIMIT 1")
+    suspend fun getPlanById(id: Long): NextDayPlanEntity?
+
+    @Query("SELECT * FROM next_day_plans WHERE linkedTransactionId = :txId LIMIT 1")
+    suspend fun getPlanByLinkedTransactionId(txId: Long): NextDayPlanEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlan(entity: NextDayPlanEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<NextDayPlanEntity>)
+
+    @Update
+    suspend fun updatePlan(entity: NextDayPlanEntity)
+
+    @Query("DELETE FROM next_day_plans WHERE id = :id")
+    suspend fun deletePlanById(id: Long)
+
+    @Query("DELETE FROM next_day_plans")
+    suspend fun deleteAllPlans()
 }

@@ -23,11 +23,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -57,10 +62,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
+import com.example.model.HomeSubTab
+import com.example.model.NextDayPlanItem
 import com.example.model.PeriodMode
 import com.example.model.TransactionType
 import com.example.ui.FinanceUiState
+import com.example.ui.components.DateWiseFilterBar
 import com.example.ui.components.PeriodControlHeader
 import com.example.ui.theme.LocalFinancialColors
 import com.example.util.IndianFormatUtils
@@ -68,15 +77,22 @@ import com.example.util.IndianFormatUtils
 @Composable
 fun DashboardScreen(
     uiState: FinanceUiState,
+    onSelectHomeSubTab: (HomeSubTab) -> Unit,
     onPeriodModeChange: (PeriodMode) -> Unit,
     onStepPeriod: (Int) -> Unit,
     onSelectMonthYear: (Int, Int) -> Unit,
     onJumpToToday: () -> Unit,
     onTypeFilterChange: (TransactionType?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onDateFilterChange: (DateFilterRange?) -> Unit,
     onAddClick: () -> Unit,
     onTransactionClick: (FamilyTransaction) -> Unit,
     onOpenBudgets: () -> Unit,
+    onShareKharcha: () -> Unit,
+    onAddPlanClick: () -> Unit,
+    onEditPlanItem: (NextDayPlanItem) -> Unit,
+    onMarkBoughtOrUpdatePayment: (NextDayPlanItem) -> Unit,
+    onSharePlanList: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
@@ -88,41 +104,72 @@ fun DashboardScreen(
             .toList()
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = 104.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item(key = "header") {
-            PeriodControlHeader(
-                title = stringResource(R.string.app_name),
-                subtitle = stringResource(R.string.app_tagline),
-                periodMode = uiState.periodMode,
-                selectedYear = uiState.selectedYear,
-                selectedMonth = uiState.selectedMonth,
-                onPeriodModeChange = onPeriodModeChange,
-                onStepPeriod = onStepPeriod,
-                onSelectMonthYear = onSelectMonthYear,
-                onJumpToToday = onJumpToToday
-            )
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        HomeSubTabToggleBar(
+            selectedSubTab = uiState.homeSubTab,
+            pendingPlanCount = uiState.pendingToBuyCount + uiState.pendingPaymentUpdateCount,
+            hasPaymentPending = uiState.pendingPaymentUpdateCount > 0,
+            onSelect = onSelectHomeSubTab
+        )
 
-        item(key = "hero_summary") {
-            HeroBalanceCard(
-                periodMode = uiState.periodMode,
-                totalIncomePaise = uiState.totalIncomePaise,
-                totalExpensePaise = uiState.totalExpensePaise,
-                netSavingsPaise = uiState.netSavingsPaise,
-                savingsRatePercent = uiState.savingsRatePercent
+        if (uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN) {
+            NextDayPlanView(
+                uiState = uiState,
+                onAddPlanClick = onAddPlanClick,
+                onEditPlanItem = onEditPlanItem,
+                onMarkBoughtOrUpdatePayment = onMarkBoughtOrUpdatePayment,
+                onSharePlanList = onSharePlanList,
+                modifier = Modifier.weight(1f)
             )
-        }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 104.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item(key = "header") {
+                    PeriodControlHeader(
+                        title = stringResource(R.string.app_name),
+                        subtitle = stringResource(R.string.app_tagline),
+                        periodMode = uiState.periodMode,
+                        selectedYear = uiState.selectedYear,
+                        selectedMonth = uiState.selectedMonth,
+                        onPeriodModeChange = onPeriodModeChange,
+                        onStepPeriod = onStepPeriod,
+                        onSelectMonthYear = onSelectMonthYear,
+                        onJumpToToday = onJumpToToday
+                    )
+                }
 
-        if (uiState.budgetExceededCount > 0 || uiState.budgetWarningCount > 0) {
+                item(key = "hero_summary") {
+                    HeroBalanceCard(
+                        periodMode = uiState.periodMode,
+                        activeDateFilterLabel = uiState.transactionDateFilter?.label,
+                        totalIncomePaise = uiState.totalIncomePaise,
+                        totalExpensePaise = uiState.totalExpensePaise,
+                        netSavingsPaise = uiState.netSavingsPaise,
+                        savingsRatePercent = uiState.savingsRatePercent,
+                        onShareKharcha = onShareKharcha
+                    )
+                }
+
+                if (uiState.pendingPaymentUpdateCount > 0) {
+                    item(key = "pending_payment_banner") {
+                        PendingPaymentUpdateBanner(
+                            pendingCount = uiState.pendingPaymentUpdateCount,
+                            onClick = { onSelectHomeSubTab(HomeSubTab.NEXT_DAY_PLAN) }
+                        )
+                    }
+                }
+
+                if (uiState.budgetExceededCount > 0 || uiState.budgetWarningCount > 0) {
             item(key = "budget_alert_banner") {
                 BudgetAlertBanner(
                     exceededCount = uiState.budgetExceededCount,
@@ -181,11 +228,18 @@ fun DashboardScreen(
                     }
                 }
 
+                DateWiseFilterBar(
+                    activeFilter = uiState.transactionDateFilter,
+                    allDatesLabel = if (uiState.periodMode == PeriodMode.MONTHLY) "Poora Mahina" else "Poora Saal",
+                    testTagPrefix = "hisab",
+                    onFilterChange = onDateFilterChange
+                )
+
                 AnimatedVisibility(visible = searchExpanded) {
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("Search Doodh, Bijli, UPI, Salary...") },
+                        placeholder = { Text("Search Doodh, Bijli, Customer, UPI...") },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
@@ -215,10 +269,13 @@ fun DashboardScreen(
         if (groupedByDate.isEmpty()) {
             item(key = "empty_state") {
                 EmptyLedgerCard(
-                    hasActiveFilter = uiState.typeFilter != null || uiState.searchQuery.isNotBlank(),
+                    hasActiveFilter = uiState.typeFilter != null ||
+                        uiState.searchQuery.isNotBlank() ||
+                        uiState.transactionDateFilter != null,
                     onClearFilter = {
                         onTypeFilterChange(null)
                         onSearchQueryChange("")
+                        onDateFilterChange(null)
                         searchExpanded = false
                     },
                     onAddClick = onAddClick
@@ -262,16 +319,191 @@ fun DashboardScreen(
                 }
             }
         }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSubTabToggleBar(
+    selectedSubTab: HomeSubTab,
+    pendingPlanCount: Int,
+    hasPaymentPending: Boolean,
+    onSelect: (HomeSubTab) -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HomeSubTabChip(
+                label = "Hisab",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                selected = selectedSubTab == HomeSubTab.HISAB,
+                badgeCount = 0,
+                badgeWarning = false,
+                onClick = { onSelect(HomeSubTab.HISAB) },
+                testTag = "subtab_hisab",
+                modifier = Modifier.weight(1f)
+            )
+            HomeSubTabChip(
+                label = "Kal Ka Plan",
+                icon = Icons.Rounded.ShoppingBag,
+                selected = selectedSubTab == HomeSubTab.NEXT_DAY_PLAN,
+                badgeCount = pendingPlanCount,
+                badgeWarning = hasPaymentPending,
+                onClick = { onSelect(HomeSubTab.NEXT_DAY_PLAN) },
+                testTag = "subtab_next_day_plan",
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSubTabChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    badgeCount: Int,
+    badgeWarning: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val financialColors = LocalFinancialColors.current
+    val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1
+            )
+            if (badgeCount > 0) {
+                Spacer(modifier = Modifier.width(6.dp))
+                val badgeBg = when {
+                    badgeWarning -> financialColors.warning
+                    selected -> Color.White.copy(alpha = 0.22f)
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val badgeText = when {
+                    badgeWarning -> Color.White
+                    selected -> Color.White
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeText,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingPaymentUpdateBanner(
+    pendingCount: Int,
+    onClick: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = financialColors.warningContainer,
+        border = BorderStroke(1.dp, financialColors.warning.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("pending_payment_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsActive,
+                contentDescription = "Pending payment update",
+                tint = financialColors.warning,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$pendingCount ${if (pendingCount == 1) "item ka" else "items ka"} ₹ price update baki hai",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Tap karein — bina delete kiye kharcha auto-update hoga",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "Open Next Day Plan",
+                tint = financialColors.warning,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun HeroBalanceCard(
     periodMode: PeriodMode,
+    activeDateFilterLabel: String?,
     totalIncomePaise: Long,
     totalExpensePaise: Long,
     netSavingsPaise: Long,
-    savingsRatePercent: Int
+    savingsRatePercent: Int,
+    onShareKharcha: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
     val gradientBrush = Brush.linearGradient(
@@ -306,13 +538,16 @@ private fun HeroBalanceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (periodMode == PeriodMode.MONTHLY) {
-                        "Monthly Bachat (Net Balance)"
-                    } else {
-                        "Yearly Bachat (Net Balance)"
+                    text = when {
+                        activeDateFilterLabel != null -> "$activeDateFilterLabel · Bachat"
+                        periodMode == PeriodMode.MONTHLY -> "Monthly Bachat (Net Balance)"
+                        else -> "Yearly Bachat (Net Balance)"
                     },
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 val badgeText = when {
@@ -343,14 +578,52 @@ private fun HeroBalanceCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = IndianFormatUtils.formatInr(netSavingsPaise),
-                style = MaterialTheme.typography.displayMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("net_savings_amount")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = IndianFormatUtils.formatInr(netSavingsPaise),
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("net_savings_amount")
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .clickable(onClick = onShareKharcha)
+                        .testTag("share_kharcha_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.cd_share_kharcha),
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Share Kharcha",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -607,22 +880,58 @@ private fun TransactionRowCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
+                    if (transaction.customerName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = transaction.customerName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Text(
-                text = if (isIncome) {
-                    IndianFormatUtils.formatInr(transaction.amountPaise, showPlusSign = true)
-                } else {
-                    "-${IndianFormatUtils.formatInr(transaction.amountPaise)}"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = amountColor,
-                maxLines = 1
-            )
+            val isPricePending = !isIncome && transaction.amountPaise == 0L
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = when {
+                        isPricePending -> "₹ Pending"
+                        isIncome -> IndianFormatUtils.formatInr(transaction.amountPaise, showPlusSign = true)
+                        else -> "-${IndianFormatUtils.formatInr(transaction.amountPaise)}"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPricePending) financialColors.warning else amountColor,
+                    maxLines = 1
+                )
+                if (isPricePending) {
+                    Text(
+                        text = "Tap to update",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = financialColors.warning
+                    )
+                }
+            }
         }
     }
 }

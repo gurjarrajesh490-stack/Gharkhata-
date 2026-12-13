@@ -3,8 +3,11 @@ package com.example.data.export
 import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
+import com.example.model.UdharEntry
+import com.example.model.UdharType
 import com.example.util.IndianFormatUtils
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -21,6 +24,7 @@ data class BackupTransactionDto(
     val month: Int,
     val day: Int,
     val note: String = "",
+    val customerName: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -31,18 +35,51 @@ data class BackupBudgetDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupUdharDto(
+    val customerName: String,
+    val customerPhone: String = "",
+    val type: String,
+    val amountInr: Double,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupNextDayPlanDto(
+    val title: String,
+    val categoryId: String,
+    val paymentModeId: String = "UPI",
+    val planYear: Int,
+    val planMonth: Int,
+    val planDay: Int,
+    val estimatedAmountInr: Double = 0.0,
+    val actualAmountInr: Double = 0.0,
+    val isPurchased: Boolean = false,
+    val needsPaymentUpdate: Boolean = false,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
 data class GharKhataBackupPayload(
     val app: String = "GharKhata",
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 3,
     val currency: String = "INR",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val transactions: List<BackupTransactionDto> = emptyList(),
-    val budgets: List<BackupBudgetDto> = emptyList()
+    val budgets: List<BackupBudgetDto> = emptyList(),
+    val udharEntries: List<BackupUdharDto> = emptyList(),
+    val nextDayPlans: List<BackupNextDayPlanDto> = emptyList()
 )
 
 data class ParsedBackupData(
     val transactions: List<FamilyTransaction>,
-    val budgets: List<CategoryBudget>
+    val budgets: List<CategoryBudget>,
+    val udharEntries: List<UdharEntry> = emptyList(),
+    val nextDayPlans: List<NextDayPlanItem> = emptyList()
 )
 
 class BackupExportManager {
@@ -51,7 +88,9 @@ class BackupExportManager {
 
     fun exportToJson(
         transactions: List<FamilyTransaction>,
-        budgets: List<CategoryBudget>
+        budgets: List<CategoryBudget>,
+        udharEntries: List<UdharEntry> = emptyList(),
+        nextDayPlans: List<NextDayPlanItem> = emptyList()
     ): String {
         val payload = GharKhataBackupPayload(
             exportedAtMillis = System.currentTimeMillis(),
@@ -65,6 +104,7 @@ class BackupExportManager {
                     month = tx.month,
                     day = tx.day,
                     note = tx.note,
+                    customerName = tx.customerName,
                     createdAtMillis = tx.createdAtMillis
                 )
             },
@@ -72,6 +112,35 @@ class BackupExportManager {
                 BackupBudgetDto(
                     categoryId = budget.category.id,
                     monthlyLimitInr = budget.monthlyLimitPaise / 100.0
+                )
+            },
+            udharEntries = udharEntries.map { udhar ->
+                BackupUdharDto(
+                    customerName = udhar.customerName,
+                    customerPhone = udhar.customerPhone,
+                    type = udhar.type.id,
+                    amountInr = udhar.amountPaise / 100.0,
+                    year = udhar.year,
+                    month = udhar.month,
+                    day = udhar.day,
+                    note = udhar.note,
+                    createdAtMillis = udhar.createdAtMillis
+                )
+            },
+            nextDayPlans = nextDayPlans.map { plan ->
+                BackupNextDayPlanDto(
+                    title = plan.title,
+                    categoryId = plan.category.id,
+                    paymentModeId = plan.paymentMode.id,
+                    planYear = plan.planYear,
+                    planMonth = plan.planMonth,
+                    planDay = plan.planDay,
+                    estimatedAmountInr = plan.estimatedAmountPaise / 100.0,
+                    actualAmountInr = plan.actualAmountPaise / 100.0,
+                    isPurchased = plan.isPurchased,
+                    needsPaymentUpdate = plan.needsPaymentUpdate,
+                    note = plan.note,
+                    createdAtMillis = plan.createdAtMillis
                 )
             }
         )
@@ -87,7 +156,7 @@ class BackupExportManager {
                 ?: throw IllegalArgumentException("Invalid GharKhata JSON backup format.")
 
             val parsedTransactions = payload.transactions.mapNotNull { dto ->
-                if (!dto.amountInr.isFinite() || dto.amountInr <= 0.0) return@mapNotNull null
+                if (!dto.amountInr.isFinite() || dto.amountInr < 0.0) return@mapNotNull null
                 val safeYear = dto.year.coerceIn(1990, 2100)
                 val safeMonth = dto.month.coerceIn(1, 12)
                 val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
@@ -98,7 +167,7 @@ class BackupExportManager {
                 FamilyTransaction(
                     id = 0L,
                     type = normalizedType,
-                    amountPaise = (dto.amountInr * 100.0).roundToLong().coerceAtLeast(1L),
+                    amountPaise = (dto.amountInr * 100.0).roundToLong().coerceAtLeast(0L),
                     category = category,
                     paymentMode = PaymentMode.fromId(dto.paymentModeId),
                     year = safeYear,
@@ -106,6 +175,7 @@ class BackupExportManager {
                     day = safeDay,
                     dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
                     note = dto.note.trim().take(160),
+                    customerName = dto.customerName.trim().take(80),
                     createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
                 )
             }
@@ -120,18 +190,72 @@ class BackupExportManager {
                 )
             }
 
+            val parsedUdhar = payload.udharEntries.mapNotNull { dto ->
+                val cleanCustomer = dto.customerName.trim().take(80)
+                if (cleanCustomer.isEmpty() || !dto.amountInr.isFinite() || dto.amountInr <= 0.0) return@mapNotNull null
+                val safeYear = dto.year.coerceIn(1990, 2100)
+                val safeMonth = dto.month.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.day.coerceIn(1, maxDay)
+                UdharEntry(
+                    id = 0L,
+                    customerName = cleanCustomer,
+                    customerPhone = dto.customerPhone.trim().take(24),
+                    type = UdharType.fromId(dto.type),
+                    amountPaise = (dto.amountInr * 100.0).roundToLong().coerceAtLeast(1L),
+                    year = safeYear,
+                    month = safeMonth,
+                    day = safeDay,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
+            val parsedPlans = payload.nextDayPlans.mapNotNull { dto ->
+                val cleanTitle = dto.title.trim().take(100)
+                if (cleanTitle.isEmpty()) return@mapNotNull null
+                val safeYear = dto.planYear.coerceIn(1990, 2100)
+                val safeMonth = dto.planMonth.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.planDay.coerceIn(1, maxDay)
+                val category = HouseholdCategory.fromId(dto.categoryId, fallbackType = TransactionType.EXPENSE)
+                NextDayPlanItem(
+                    id = 0L,
+                    title = cleanTitle,
+                    category = if (category.type == TransactionType.EXPENSE) category else HouseholdCategory.GROCERIES,
+                    paymentMode = PaymentMode.fromId(dto.paymentModeId),
+                    planYear = safeYear,
+                    planMonth = safeMonth,
+                    planDay = safeDay,
+                    planDateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    estimatedAmountPaise = if (dto.estimatedAmountInr.isFinite() && dto.estimatedAmountInr > 0.0) {
+                        (dto.estimatedAmountInr * 100.0).roundToLong()
+                    } else 0L,
+                    actualAmountPaise = if (dto.actualAmountInr.isFinite() && dto.actualAmountInr > 0.0) {
+                        (dto.actualAmountInr * 100.0).roundToLong()
+                    } else 0L,
+                    isPurchased = dto.isPurchased,
+                    needsPaymentUpdate = dto.needsPaymentUpdate,
+                    linkedTransactionId = null,
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
             ParsedBackupData(
                 transactions = parsedTransactions,
-                budgets = parsedBudgets
+                budgets = parsedBudgets,
+                udharEntries = parsedUdhar,
+                nextDayPlans = parsedPlans
             )
         }
     }
 
     fun exportToCsv(transactions: List<FamilyTransaction>): String {
         val sb = StringBuilder()
-        // UTF-8 BOM so Microsoft Excel and Google Sheets preserve UTF-8 symbols & Hinglish text cleanly.
         sb.append('\uFEFF')
-        sb.appendLine("Date,Type,Category,Payment Mode,Amount (INR),Formatted INR,Note")
+        sb.appendLine("Date,Type,Category,Customer,Payment Mode,Amount (INR),Formatted INR,Note")
         transactions.sortedWith(compareByDescending<FamilyTransaction> { it.dateMillis }.thenByDescending { it.id })
             .forEach { tx ->
                 val isoDate = String.format(Locale.US, "%04d-%02d-%02d", tx.year, tx.month, tx.day)
@@ -141,6 +265,7 @@ class BackupExportManager {
                     isoDate,
                     "${tx.type.label} (${tx.type.hinglishLabel})",
                     tx.category.displayName,
+                    tx.customerName,
                     tx.paymentMode.label,
                     amountNumeric,
                     formatted,

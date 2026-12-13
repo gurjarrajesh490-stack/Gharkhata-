@@ -12,14 +12,22 @@ import com.example.model.BudgetAlertLevel
 import com.example.model.CategoryBudget
 import com.example.model.CategoryBudgetStatus
 import com.example.model.CategorySpendingSummary
+import com.example.model.CustomerUdharSummary
+import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
+import com.example.model.HomeSubTab
 import com.example.model.HouseholdCategory
 import com.example.model.MonthlyComparisonPoint
+import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
 import com.example.model.ThemePreference
 import com.example.model.TransactionType
+import com.example.model.UdharEntry
+import com.example.model.UdharFilter
+import com.example.model.UdharType
 import com.example.util.IndianFormatUtils
+import com.example.util.PaymentNotificationHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 data class PaymentModeSummary(
     val mode: PaymentMode,
@@ -40,11 +49,16 @@ data class PaymentModeSummary(
 
 data class FinanceUiState(
     val selectedTab: AppTab = AppTab.HOME,
+    val homeSubTab: HomeSubTab = HomeSubTab.HISAB,
     val periodMode: PeriodMode = PeriodMode.MONTHLY,
     val selectedYear: Int = IndianFormatUtils.todayYmd().year,
     val selectedMonth: Int = IndianFormatUtils.todayYmd().month,
     val typeFilter: TransactionType? = null,
     val searchQuery: String = "",
+    val transactionDateFilter: DateFilterRange? = null,
+    val udharFilter: UdharFilter = UdharFilter.ALL,
+    val udharSearchQuery: String = "",
+    val udharDateFilter: DateFilterRange? = null,
     val themePreference: ThemePreference = ThemePreference.LIGHT,
     val periodTransactions: List<FamilyTransaction> = emptyList(),
     val filteredTransactions: List<FamilyTransaction> = emptyList(),
@@ -61,22 +75,46 @@ data class FinanceUiState(
     val totalBudgetedSpentPaise: Long = 0L,
     val budgetWarningCount: Int = 0,
     val budgetExceededCount: Int = 0,
+    val allCustomerUdharSummaries: List<CustomerUdharSummary> = emptyList(),
+    val filteredCustomerUdharSummaries: List<CustomerUdharSummary> = emptyList(),
+    val totalUdharToReceivePaise: Long = 0L,
+    val totalUdharToGivePaise: Long = 0L,
+    val netUdharBalancePaise: Long = 0L,
+    val knownCustomerNames: List<String> = emptyList(),
+    val nextDayPlans: List<NextDayPlanItem> = emptyList(),
+    val pendingToBuyCount: Int = 0,
+    val pendingPaymentUpdateCount: Int = 0,
     val totalAllTimeTransactions: Int = 0,
+    val totalAllTimeUdharEntries: Int = 0,
+    val totalAllTimePlans: Int = 0,
     val totalConfiguredBudgets: Int = 0,
     val pendingRestoreData: ParsedBackupData? = null
 )
 
 private data class FilterState(
     val selectedTab: AppTab = AppTab.HOME,
+    val homeSubTab: HomeSubTab = HomeSubTab.HISAB,
     val periodMode: PeriodMode = PeriodMode.MONTHLY,
     val selectedYear: Int = IndianFormatUtils.todayYmd().year,
     val selectedMonth: Int = IndianFormatUtils.todayYmd().month,
     val typeFilter: TransactionType? = null,
     val searchQuery: String = "",
+    val transactionDateFilter: DateFilterRange? = null,
+    val udharFilter: UdharFilter = UdharFilter.ALL,
+    val udharSearchQuery: String = "",
+    val udharDateFilter: DateFilterRange? = null,
     val pendingRestoreData: ParsedBackupData? = null
 )
 
+private data class RepositorySnapshot(
+    val transactions: List<FamilyTransaction>,
+    val budgets: List<CategoryBudget>,
+    val udharEntries: List<UdharEntry>,
+    val plans: List<NextDayPlanItem>
+)
+
 class FinanceViewModel(application: Application) : AndroidViewModel(application) {
+    private val appContext = application.applicationContext
     private val repository = FinanceRepository(AppDatabase.getInstance(application))
     private val preferencesRepository = UserPreferencesRepository(application)
 
@@ -85,15 +123,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    val uiState: StateFlow<FinanceUiState> = combine(
+    private val repoFlow = combine(
         repository.allTransactions,
         repository.allBudgets,
+        repository.allUdharEntries,
+        repository.allNextDayPlans
+    ) { transactions, budgets, udhar, plans ->
+        RepositorySnapshot(transactions, budgets, udhar, plans)
+    }
+
+    val uiState: StateFlow<FinanceUiState> = combine(
+        repoFlow,
         preferencesRepository.themePreference,
         filterState
-    ) { allTransactions, allBudgets, themePref, filter ->
+    ) { snapshot, themePref, filter ->
         buildUiState(
-            allTransactions = allTransactions,
-            allBudgets = allBudgets,
+            allTransactions = snapshot.transactions,
+            allBudgets = snapshot.budgets,
+            allUdharEntries = snapshot.udharEntries,
+            allPlans = snapshot.plans,
             themePref = themePref,
             filter = filter
         )
@@ -107,15 +155,20 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         filterState.update { it.copy(selectedTab = tab) }
     }
 
+    fun selectHomeSubTab(subTab: HomeSubTab) {
+        filterState.update { it.copy(selectedTab = AppTab.HOME, homeSubTab = subTab) }
+    }
+
     fun setPeriodMode(mode: PeriodMode) {
-        filterState.update { it.copy(periodMode = mode) }
+        filterState.update { it.copy(periodMode = mode, transactionDateFilter = null) }
     }
 
     fun selectMonthYear(year: Int, month: Int) {
         filterState.update {
             it.copy(
                 selectedYear = year.coerceIn(2000, 2100),
-                selectedMonth = month.coerceIn(1, 12)
+                selectedMonth = month.coerceIn(1, 12),
+                transactionDateFilter = null
             )
         }
     }
@@ -123,7 +176,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun stepPeriod(delta: Int) {
         filterState.update { current ->
             if (current.periodMode == PeriodMode.YEARLY) {
-                current.copy(selectedYear = (current.selectedYear + delta).coerceIn(2000, 2100))
+                current.copy(
+                    selectedYear = (current.selectedYear + delta).coerceIn(2000, 2100),
+                    transactionDateFilter = null
+                )
             } else {
                 var newMonth = current.selectedMonth + delta
                 var newYear = current.selectedYear
@@ -137,7 +193,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 }
                 current.copy(
                     selectedYear = newYear.coerceIn(2000, 2100),
-                    selectedMonth = newMonth
+                    selectedMonth = newMonth,
+                    transactionDateFilter = null
                 )
             }
         }
@@ -146,7 +203,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun jumpToCurrentPeriod() {
         val today = IndianFormatUtils.todayYmd()
         filterState.update {
-            it.copy(selectedYear = today.year, selectedMonth = today.month)
+            it.copy(selectedYear = today.year, selectedMonth = today.month, transactionDateFilter = null)
         }
     }
 
@@ -156,6 +213,22 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setSearchQuery(query: String) {
         filterState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setTransactionDateFilter(range: DateFilterRange?) {
+        filterState.update { it.copy(transactionDateFilter = range) }
+    }
+
+    fun setUdharFilter(filter: UdharFilter) {
+        filterState.update { it.copy(udharFilter = filter) }
+    }
+
+    fun setUdharSearchQuery(query: String) {
+        filterState.update { it.copy(udharSearchQuery = query) }
+    }
+
+    fun setUdharDateFilter(range: DateFilterRange?) {
+        filterState.update { it.copy(udharDateFilter = range) }
     }
 
     fun setThemePreference(preference: ThemePreference) {
@@ -173,9 +246,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         year: Int,
         month: Int,
         day: Int,
-        note: String
+        note: String,
+        customerName: String
     ) {
         viewModelScope.launch {
+            val cleanCustomer = customerName.trim().take(80)
             val tx = FamilyTransaction(
                 id = existingId,
                 type = type,
@@ -186,11 +261,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 month = month,
                 day = day,
                 dateMillis = IndianFormatUtils.ymdToUtcMillis(year, month, day),
-                note = note.trim()
+                note = note.trim(),
+                customerName = cleanCustomer
             )
-            repository.saveTransaction(tx)
+            val clearedPlanId = repository.saveTransaction(tx)
+            if (clearedPlanId != null) {
+                PaymentNotificationHelper.cancelPaymentNotification(appContext, clearedPlanId)
+            }
+            val suffix = if (cleanCustomer.isNotEmpty()) " · $cleanCustomer" else ""
             val label = if (existingId == 0L) {
-                "Added ${IndianFormatUtils.formatInr(amountPaise)} (${category.shortName})"
+                "Added ${IndianFormatUtils.formatInr(amountPaise)} (${category.shortName}$suffix)"
             } else {
                 "Updated ${category.shortName} entry"
             }
@@ -203,6 +283,150 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             repository.deleteTransaction(id)
             _events.emit("Entry deleted")
         }
+    }
+
+    fun saveNextDayPlan(
+        existingId: Long,
+        title: String,
+        category: HouseholdCategory,
+        paymentMode: PaymentMode,
+        planYear: Int,
+        planMonth: Int,
+        planDay: Int,
+        estimatedAmountPaise: Long,
+        note: String
+    ) {
+        val cleanTitle = title.trim().take(100)
+        if (cleanTitle.isEmpty()) return
+        viewModelScope.launch {
+            val plan = NextDayPlanItem(
+                id = existingId,
+                title = cleanTitle,
+                category = category,
+                paymentMode = paymentMode,
+                planYear = planYear,
+                planMonth = planMonth,
+                planDay = planDay,
+                planDateMillis = IndianFormatUtils.ymdToUtcMillis(planYear, planMonth, planDay),
+                estimatedAmountPaise = estimatedAmountPaise.coerceAtLeast(0L),
+                note = note.trim().take(160)
+            )
+            repository.saveNextDayPlan(plan)
+            val msg = if (existingId == 0L) {
+                "Plan added: $cleanTitle"
+            } else {
+                "Plan updated: $cleanTitle"
+            }
+            _events.emit(msg)
+        }
+    }
+
+    /**
+     * Marks a planned item as brought home ("Le Aaye") or updates its final ₹ payment
+     * IN PLACE without deleting the linked Kharcha transaction.
+     * Fires a local Android notification whenever payment price still needs updating.
+     */
+    fun markPlanPurchasedOrUpdatePayment(
+        planId: Long,
+        amountPaise: Long,
+        paymentMode: PaymentMode,
+        needsPaymentUpdateLater: Boolean,
+        noteOverride: String? = null
+    ) {
+        viewModelScope.launch {
+            val updated = repository.markPlanPurchasedAndSyncKharcha(
+                planId = planId,
+                amountPaise = amountPaise,
+                paymentMode = paymentMode,
+                needsPaymentUpdateLater = needsPaymentUpdateLater,
+                noteOverride = noteOverride
+            ) ?: return@launch
+
+            if (updated.needsPaymentUpdate) {
+                val notified = PaymentNotificationHelper.showPaymentUpdateNotification(
+                    context = appContext,
+                    planItemId = updated.id,
+                    itemTitle = updated.title,
+                    currentAmountPaise = updated.actualAmountPaise
+                )
+                val suffix = if (notified) " · Notification bhej diya gaya!" else ""
+                _events.emit("${updated.title} kharcha me jud gaya (Price update pending)$suffix")
+            } else {
+                PaymentNotificationHelper.cancelPaymentNotification(appContext, updated.id)
+                _events.emit(
+                    "${updated.title} · ${IndianFormatUtils.formatInr(updated.actualAmountPaise)} kharcha auto-updated!"
+                )
+            }
+        }
+    }
+
+    fun deleteNextDayPlan(id: Long) {
+        viewModelScope.launch {
+            PaymentNotificationHelper.cancelPaymentNotification(appContext, id)
+            repository.deleteNextDayPlan(id)
+            _events.emit("Plan item removed")
+        }
+    }
+
+    fun saveUdharEntry(
+        existingId: Long,
+        customerName: String,
+        customerPhone: String,
+        type: UdharType,
+        amountPaise: Long,
+        year: Int,
+        month: Int,
+        day: Int,
+        note: String
+    ) {
+        val cleanName = customerName.trim().take(80)
+        if (cleanName.isEmpty() || amountPaise <= 0L) return
+        viewModelScope.launch {
+            val entry = UdharEntry(
+                id = existingId,
+                customerName = cleanName,
+                customerPhone = customerPhone.trim().take(24),
+                type = type,
+                amountPaise = amountPaise,
+                year = year,
+                month = month,
+                day = day,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(year, month, day),
+                note = note.trim().take(160)
+            )
+            repository.saveUdharEntry(entry)
+            val actionText = if (existingId == 0L) {
+                if (type == UdharType.GAVE) "Udhar Diya" else "Udhar Liya"
+            } else {
+                "Updated Udhar"
+            }
+            _events.emit("$actionText: ${IndianFormatUtils.formatInr(amountPaise)} ($cleanName)")
+        }
+    }
+
+    fun deleteUdharEntry(id: Long) {
+        viewModelScope.launch {
+            repository.deleteUdharEntry(id)
+            _events.emit("Udhar entry deleted")
+        }
+    }
+
+    fun settleCustomerUdhar(summary: CustomerUdharSummary) {
+        if (summary.netBalancePaise == 0L) return
+        val today = IndianFormatUtils.todayYmd()
+        val settleType = if (summary.netBalancePaise > 0L) UdharType.GOT else UdharType.GAVE
+        val settleAmount = abs(summary.netBalancePaise)
+        saveUdharEntry(
+            existingId = 0L,
+            customerName = summary.customerName,
+            customerPhone = summary.customerPhone,
+            type = settleType,
+            amountPaise = settleAmount,
+            year = today.year,
+            month = today.month,
+            day = today.day,
+            note = "Hisab Chukta (Settled)"
+        )
     }
 
     fun saveCategoryBudget(category: HouseholdCategory, monthlyLimitPaise: Long) {
@@ -219,6 +443,159 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun buildPeriodKharchaShareText(): String {
+        val state = uiState.value
+        val periodLabel = state.transactionDateFilter?.label ?: if (state.periodMode == PeriodMode.MONTHLY) {
+            IndianFormatUtils.formatMonthYear(state.selectedYear, state.selectedMonth)
+        } else {
+            "Year ${state.selectedYear}"
+        }
+        return buildString {
+            appendLine("GharKhata — $periodLabel Hisab")
+            appendLine("-----------------------------")
+            appendLine("Kamai (Income): ${IndianFormatUtils.formatInr(state.totalIncomePaise)}")
+            appendLine("Kharcha (Expense): ${IndianFormatUtils.formatInr(state.totalExpensePaise)}")
+            appendLine("Bachat (Net Balance): ${IndianFormatUtils.formatInr(state.netSavingsPaise)}")
+            if (state.expenseBreakdown.isNotEmpty()) {
+                appendLine()
+                appendLine("Category-wise Kharcha:")
+                state.expenseBreakdown.forEach { item ->
+                    appendLine("• ${item.category.displayName}: ${IndianFormatUtils.formatInr(item.totalPaise)} (${item.sharePercent.toInt()}%)")
+                }
+            }
+            val recentExpenses = state.periodTransactions
+                .filter { it.type == TransactionType.EXPENSE }
+                .take(15)
+            if (recentExpenses.isNotEmpty()) {
+                appendLine()
+                appendLine("Kharcha Entries:")
+                recentExpenses.forEach { tx ->
+                    val dateStr = IndianFormatUtils.formatFullDate(tx.year, tx.month, tx.day)
+                    val customerPart = if (tx.customerName.isNotBlank()) " [${tx.customerName}]" else ""
+                    val notePart = if (tx.note.isNotBlank()) " - ${tx.note}" else ""
+                    appendLine("• $dateStr | ${tx.category.shortName}$customerPart: ${IndianFormatUtils.formatInr(tx.amountPaise)} (${tx.paymentMode.shortLabel})$notePart")
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun buildSingleTransactionShareText(tx: FamilyTransaction): String {
+        val dateStr = IndianFormatUtils.formatFullDate(tx.year, tx.month, tx.day)
+        return buildString {
+            appendLine("GharKhata ${tx.type.hinglishLabel} Receipt")
+            appendLine("Amount: ${IndianFormatUtils.formatInr(tx.amountPaise)}")
+            appendLine("Category: ${tx.category.displayName}")
+            if (tx.customerName.isNotBlank()) {
+                appendLine("Customer: ${tx.customerName}")
+            }
+            appendLine("Payment Mode: ${tx.paymentMode.label}")
+            appendLine("Date: $dateStr")
+            if (tx.note.isNotBlank()) {
+                appendLine("Note: ${tx.note}")
+            }
+        }.trimEnd()
+    }
+
+    fun buildWhatsAppUdharReminderText(summary: CustomerUdharSummary): String {
+        val pendingAmount = IndianFormatUtils.formatInr(abs(summary.netBalancePaise))
+        val today = IndianFormatUtils.todayYmd()
+        val todayStr = IndianFormatUtils.formatFullDate(today.year, today.month, today.day)
+        return buildString {
+            appendLine("Namaste ${summary.customerName} ji,")
+            appendLine()
+            when {
+                summary.netBalancePaise > 0L -> {
+                    appendLine("GharKhata Udhar Reminder ($todayStr):")
+                    appendLine("Aapka *$pendingAmount* udhar baki hai (Lena Hai).")
+                    appendLine("Kripya suvidha anusar payment kar dein. Dhanyawad!")
+                }
+                summary.netBalancePaise < 0L -> {
+                    appendLine("GharKhata Udhar Update ($todayStr):")
+                    appendLine("Meri taraf se aapka *$pendingAmount* baki hai (Dena Hai).")
+                }
+                else -> {
+                    appendLine("GharKhata Update ($todayStr):")
+                    appendLine("Aapka udhar hisab poora chukta ho gaya hai (₹0 baki). Dhanyawad!")
+                }
+            }
+            if (summary.entries.isNotEmpty()) {
+                appendLine()
+                appendLine("Recent Hisab:")
+                summary.entries.take(5).forEach { entry ->
+                    val dateStr = IndianFormatUtils.formatFullDate(entry.year, entry.month, entry.day)
+                    val tag = if (entry.type == UdharType.GAVE) "Diya" else "Liya"
+                    val notePart = if (entry.note.isNotBlank()) " - ${entry.note}" else ""
+                    appendLine("• $dateStr | $tag ${IndianFormatUtils.formatInr(entry.amountPaise)}$notePart")
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun buildCustomerUdharShareText(summary: CustomerUdharSummary): String {
+        val statusLine = when {
+            summary.netBalancePaise > 0L ->
+                "Baki (Lena Hai): ${IndianFormatUtils.formatInr(summary.netBalancePaise)}"
+            summary.netBalancePaise < 0L ->
+                "Baki (Dena Hai): ${IndianFormatUtils.formatInr(abs(summary.netBalancePaise))}"
+            else -> "Hisab Chukta (₹0 Baki)"
+        }
+        return buildString {
+            appendLine("GharKhata Udhar Hisab — ${summary.customerName}")
+            appendLine("-----------------------------")
+            appendLine(statusLine)
+            appendLine("Total Diya: ${IndianFormatUtils.formatInr(summary.totalGavePaise)}")
+            appendLine("Total Liya: ${IndianFormatUtils.formatInr(summary.totalGotPaise)}")
+            if (summary.entries.isNotEmpty()) {
+                appendLine()
+                appendLine("Recent Entries:")
+                summary.entries.take(10).forEach { entry ->
+                    val dateStr = IndianFormatUtils.formatFullDate(entry.year, entry.month, entry.day)
+                    val tag = if (entry.type == UdharType.GAVE) "Diya" else "Liya"
+                    val notePart = if (entry.note.isNotBlank()) " (${entry.note})" else ""
+                    appendLine("• $dateStr | $tag: ${IndianFormatUtils.formatInr(entry.amountPaise)}$notePart")
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun buildAllUdharShareText(): String {
+        val state = uiState.value
+        val dateSuffix = state.udharDateFilter?.let { " (${it.label})" } ?: ""
+        return buildString {
+            appendLine("GharKhata — Udhar Khata Summary$dateSuffix")
+            appendLine("-----------------------------")
+            appendLine("Total Lena Hai (To Receive): ${IndianFormatUtils.formatInr(state.totalUdharToReceivePaise)}")
+            appendLine("Total Dena Hai (To Give): ${IndianFormatUtils.formatInr(state.totalUdharToGivePaise)}")
+            val pending = state.allCustomerUdharSummaries.filter { it.netBalancePaise != 0L }
+            if (pending.isNotEmpty()) {
+                appendLine()
+                appendLine("Pending Customers:")
+                pending.forEach { customer ->
+                    val tag = if (customer.netBalancePaise > 0L) "Lena Hai" else "Dena Hai"
+                    appendLine("• ${customer.customerName}: ${IndianFormatUtils.formatInr(abs(customer.netBalancePaise))} ($tag)")
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun buildNextDayPlanShareText(): String {
+        val pending = uiState.value.nextDayPlans.filter { !it.isPurchased }
+        return buildString {
+            appendLine("GharKhata — Kal Kya Lana Hai (Next Day Plan)")
+            appendLine("-----------------------------")
+            if (pending.isEmpty()) {
+                appendLine("Sab saman aa gaya hai!")
+            } else {
+                pending.forEachIndexed { idx, item ->
+                    val dateStr = IndianFormatUtils.formatFullDate(item.planYear, item.planMonth, item.planDay)
+                    val est = if (item.estimatedAmountPaise > 0L) " (~${IndianFormatUtils.formatInr(item.estimatedAmountPaise)})" else ""
+                    val notePart = if (item.note.isNotBlank()) " - ${item.note}" else ""
+                    appendLine("${idx + 1}. ${item.title}$est$notePart [$dateStr]")
+                }
+            }
+        }.trimEnd()
+    }
+
     suspend fun generateJsonBackup(): String = repository.exportJsonBackup()
 
     suspend fun generateCsvExport(): String = repository.exportCsv()
@@ -226,8 +603,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun stageJsonRestore(rawJson: String) {
         val parsed = repository.parseJsonBackup(rawJson)
         parsed.onSuccess { data ->
-            if (data.transactions.isEmpty() && data.budgets.isEmpty()) {
-                _events.tryEmit("No valid entries or budgets found in backup file.")
+            if (data.transactions.isEmpty() && data.budgets.isEmpty() && data.udharEntries.isEmpty() && data.nextDayPlans.isEmpty()) {
+                _events.tryEmit("No valid records found in backup file.")
             } else {
                 filterState.update { it.copy(pendingRestoreData = data) }
             }
@@ -242,7 +619,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.applyRestoredBackup(pending, replaceExisting = replaceExisting)
             val modeText = if (replaceExisting) "Restored" else "Merged"
-            _events.emit("$modeText ${pending.transactions.size} entries and ${pending.budgets.size} budgets")
+            _events.emit(
+                "$modeText ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar & ${pending.nextDayPlans.size} plans"
+            )
         }
     }
 
@@ -264,13 +643,21 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private fun buildUiState(
         allTransactions: List<FamilyTransaction>,
         allBudgets: List<CategoryBudget>,
+        allUdharEntries: List<UdharEntry>,
+        allPlans: List<NextDayPlanItem>,
         themePref: ThemePreference,
         filter: FilterState
     ): FinanceUiState {
+        val activeTxDateRange = filter.transactionDateFilter
         val periodTransactions = allTransactions.filter { tx ->
-            when (filter.periodMode) {
-                PeriodMode.MONTHLY -> tx.year == filter.selectedYear && tx.month == filter.selectedMonth
-                PeriodMode.YEARLY -> tx.year == filter.selectedYear
+            if (activeTxDateRange != null) {
+                val txDayMillis = IndianFormatUtils.ymdToUtcMillis(tx.year, tx.month, tx.day)
+                activeTxDateRange.contains(txDayMillis)
+            } else {
+                when (filter.periodMode) {
+                    PeriodMode.MONTHLY -> tx.year == filter.selectedYear && tx.month == filter.selectedMonth
+                    PeriodMode.YEARLY -> tx.year == filter.selectedYear
+                }
             }
         }
 
@@ -279,6 +666,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             val matchesType = filter.typeFilter == null || tx.type == filter.typeFilter
             val matchesQuery = query.isEmpty() ||
                 tx.note.contains(query, ignoreCase = true) ||
+                tx.customerName.contains(query, ignoreCase = true) ||
                 tx.category.displayName.contains(query, ignoreCase = true) ||
                 tx.category.hinglishHint.contains(query, ignoreCase = true) ||
                 tx.paymentMode.label.contains(query, ignoreCase = true)
@@ -319,7 +707,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             selectedMonth = filter.selectedMonth
         )
 
-        // Monthly budgets always evaluate the selected month's expense totals.
         val monthExpenses = allTransactions.filter {
             it.type == TransactionType.EXPENSE &&
                 it.year == filter.selectedYear &&
@@ -362,13 +749,94 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val warningCount = configuredStatuses.count { it.alertLevel == BudgetAlertLevel.WARNING_80 }
         val exceededCount = configuredStatuses.count { it.alertLevel == BudgetAlertLevel.EXCEEDED_100 }
 
+        val activeUdharDateRange = filter.udharDateFilter
+        val udharEntriesInDateScope = if (activeUdharDateRange != null) {
+            allUdharEntries.filter { entry ->
+                val entryDayMillis = IndianFormatUtils.ymdToUtcMillis(entry.year, entry.month, entry.day)
+                activeUdharDateRange.contains(entryDayMillis)
+            }
+        } else {
+            allUdharEntries
+        }
+
+        val customerSummaries = udharEntriesInDateScope
+            .groupBy { it.customerName.trim().lowercase() }
+            .values
+            .map { entries ->
+                val sorted = entries.sortedWith(
+                    compareByDescending<UdharEntry> { it.dateMillis }.thenByDescending { it.id }
+                )
+                val displayName = sorted.first().customerName.trim()
+                val phone = sorted.firstOrNull { it.customerPhone.isNotBlank() }?.customerPhone ?: ""
+                val totalGave = sorted.filter { it.type == UdharType.GAVE }.sumOf { it.amountPaise }
+                val totalGot = sorted.filter { it.type == UdharType.GOT }.sumOf { it.amountPaise }
+                CustomerUdharSummary(
+                    customerName = displayName,
+                    customerPhone = phone,
+                    totalGavePaise = totalGave,
+                    totalGotPaise = totalGot,
+                    netBalancePaise = totalGave - totalGot,
+                    entryCount = sorted.size,
+                    lastDateMillis = sorted.first().dateMillis,
+                    entries = sorted
+                )
+            }
+            .sortedWith(
+                compareByDescending<CustomerUdharSummary> { it.netBalancePaise != 0L }
+                    .thenByDescending { it.lastDateMillis }
+            )
+
+        val totalToReceive = customerSummaries
+            .filter { it.netBalancePaise > 0L }
+            .sumOf { it.netBalancePaise }
+        val totalToGive = customerSummaries
+            .filter { it.netBalancePaise < 0L }
+            .sumOf { abs(it.netBalancePaise) }
+
+        val udharQuery = filter.udharSearchQuery.trim()
+        val filteredCustomers = customerSummaries.filter { summary ->
+            val matchesFilter = when (filter.udharFilter) {
+                UdharFilter.ALL -> true
+                UdharFilter.TO_RECEIVE -> summary.netBalancePaise > 0L
+                UdharFilter.TO_GIVE -> summary.netBalancePaise < 0L
+                UdharFilter.SETTLED -> summary.netBalancePaise == 0L
+            }
+            val matchesQuery = udharQuery.isEmpty() ||
+                summary.customerName.contains(udharQuery, ignoreCase = true) ||
+                summary.customerPhone.contains(udharQuery, ignoreCase = true) ||
+                summary.entries.any { it.note.contains(udharQuery, ignoreCase = true) }
+            matchesFilter && matchesQuery
+        }
+
+        val knownCustomers = linkedMapOf<String, String>()
+        allUdharEntries.forEach { entry ->
+            val name = entry.customerName.trim()
+            if (name.isNotEmpty()) {
+                knownCustomers.putIfAbsent(name.lowercase(), name)
+            }
+        }
+        allTransactions.forEach { tx ->
+            val name = tx.customerName.trim()
+            if (name.isNotEmpty()) {
+                knownCustomers.putIfAbsent(name.lowercase(), name)
+            }
+        }
+
+        val pendingToBuy = allPlans.count { !it.isPurchased }
+        val pendingPaymentUpdates = allPlans.count { it.isPurchased && it.needsPaymentUpdate }
+
         return FinanceUiState(
             selectedTab = filter.selectedTab,
+            homeSubTab = filter.homeSubTab,
             periodMode = filter.periodMode,
             selectedYear = filter.selectedYear,
             selectedMonth = filter.selectedMonth,
             typeFilter = filter.typeFilter,
             searchQuery = filter.searchQuery,
+            transactionDateFilter = filter.transactionDateFilter,
+            udharFilter = filter.udharFilter,
+            udharSearchQuery = filter.udharSearchQuery,
+            udharDateFilter = filter.udharDateFilter,
             themePreference = themePref,
             periodTransactions = periodTransactions,
             filteredTransactions = filteredTransactions,
@@ -385,7 +853,18 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             totalBudgetedSpentPaise = totalBudgetedSpent,
             budgetWarningCount = warningCount,
             budgetExceededCount = exceededCount,
+            allCustomerUdharSummaries = customerSummaries,
+            filteredCustomerUdharSummaries = filteredCustomers,
+            totalUdharToReceivePaise = totalToReceive,
+            totalUdharToGivePaise = totalToGive,
+            netUdharBalancePaise = totalToReceive - totalToGive,
+            knownCustomerNames = knownCustomers.values.take(12),
+            nextDayPlans = allPlans,
+            pendingToBuyCount = pendingToBuy,
+            pendingPaymentUpdateCount = pendingPaymentUpdates,
             totalAllTimeTransactions = allTransactions.size,
+            totalAllTimeUdharEntries = allUdharEntries.size,
+            totalAllTimePlans = allPlans.size,
             totalConfiguredBudgets = allBudgets.size,
             pendingRestoreData = filter.pendingRestoreData
         )
@@ -446,7 +925,6 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
         } else {
-            // 6-month rolling window ending on selectedYear/selectedMonth
             val points = mutableListOf<MonthlyComparisonPoint>()
             for (offset in -5..0) {
                 var m = selectedMonth + offset

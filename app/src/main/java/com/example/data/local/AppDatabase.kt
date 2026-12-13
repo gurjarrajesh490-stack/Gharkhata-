@@ -4,19 +4,81 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [TransactionEntity::class, CategoryBudgetEntity::class],
-    version = 1,
+    entities = [
+        TransactionEntity::class,
+        CategoryBudgetEntity::class,
+        UdharEntryEntity::class,
+        NextDayPlanEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun udharDao(): UdharDao
+    abstract fun nextDayPlanDao(): NextDayPlanDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN customerName TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `udhar_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `customerName` TEXT NOT NULL,
+                        `customerPhone` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `amountPaise` INTEGER NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `day` INTEGER NOT NULL,
+                        `dateMillis` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_udhar_entries_customerName` ON `udhar_entries` (`customerName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_udhar_entries_dateMillis` ON `udhar_entries` (`dateMillis`)")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `next_day_plans` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `categoryId` TEXT NOT NULL,
+                        `paymentModeId` TEXT NOT NULL,
+                        `planYear` INTEGER NOT NULL,
+                        `planMonth` INTEGER NOT NULL,
+                        `planDay` INTEGER NOT NULL,
+                        `planDateMillis` INTEGER NOT NULL,
+                        `estimatedAmountPaise` INTEGER NOT NULL,
+                        `actualAmountPaise` INTEGER NOT NULL,
+                        `isPurchased` INTEGER NOT NULL,
+                        `needsPaymentUpdate` INTEGER NOT NULL,
+                        `linkedTransactionId` INTEGER,
+                        `note` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_next_day_plans_planDateMillis` ON `next_day_plans` (`planDateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_next_day_plans_linkedTransactionId` ON `next_day_plans` (`linkedTransactionId`)")
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -24,7 +86,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "gharkhata_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,11 +49,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CategorySpendingSummary
+import com.example.model.DateFilterRange
 import com.example.model.HouseholdCategory
 import com.example.model.MonthlyComparisonPoint
 import com.example.model.PeriodMode
 import com.example.ui.FinanceUiState
 import com.example.ui.PaymentModeSummary
+import com.example.ui.components.DateWiseFilterBar
 import com.example.ui.components.PeriodControlHeader
 import com.example.ui.theme.LocalFinancialColors
 import com.example.util.IndianFormatUtils
@@ -64,6 +69,8 @@ fun InsightsScreen(
     onStepPeriod: (Int) -> Unit,
     onSelectMonthYear: (Int, Int) -> Unit,
     onJumpToToday: () -> Unit,
+    onDateFilterChange: (DateFilterRange?) -> Unit,
+    onShareKharcha: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -77,17 +84,44 @@ fun InsightsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "insights_header") {
-            PeriodControlHeader(
-                title = "Visual Insights",
-                subtitle = "Kamai vs Kharcha & category breakdown",
-                periodMode = uiState.periodMode,
-                selectedYear = uiState.selectedYear,
-                selectedMonth = uiState.selectedMonth,
-                onPeriodModeChange = onPeriodModeChange,
-                onStepPeriod = onStepPeriod,
-                onSelectMonthYear = onSelectMonthYear,
-                onJumpToToday = onJumpToToday
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PeriodControlHeader(
+                    title = "Visual Insights",
+                    subtitle = "Kamai vs Kharcha & category breakdown",
+                    periodMode = uiState.periodMode,
+                    selectedYear = uiState.selectedYear,
+                    selectedMonth = uiState.selectedMonth,
+                    onPeriodModeChange = onPeriodModeChange,
+                    onStepPeriod = onStepPeriod,
+                    onSelectMonthYear = onSelectMonthYear,
+                    onJumpToToday = onJumpToToday
+                )
+                DateWiseFilterBar(
+                    activeFilter = uiState.transactionDateFilter,
+                    allDatesLabel = if (uiState.periodMode == PeriodMode.MONTHLY) "Poora Mahina" else "Poora Saal",
+                    testTagPrefix = "insights",
+                    onFilterChange = onDateFilterChange
+                )
+                FilledTonalButton(
+                    onClick = onShareKharcha,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("insights_share_kharcha_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Share Kharcha Report")
+                }
+            }
         }
 
         item(key = "income_vs_expense_chart") {

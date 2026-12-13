@@ -211,6 +211,16 @@ enum class HouseholdCategory(
         icon = Icons.Rounded.Savings,
         accentColor = Color(0xFF0F6B5E),
         suggestedNotes = listOf("Mutual Fund SIP", "RD installment", "PPF deposit", "Gold / FD")
+    ),
+    OTHER_EXPENSE(
+        id = "OTHER_EXPENSE",
+        type = TransactionType.EXPENSE,
+        displayName = "Other Expense",
+        shortName = "Other",
+        hinglishHint = "Anya Kharcha / Customer",
+        icon = Icons.Rounded.AccountBalanceWallet,
+        accentColor = Color(0xFF4F46E5),
+        suggestedNotes = listOf("Customer payment", "Misc kharcha", "Labour / Delivery", "Advance")
     );
 
     companion object {
@@ -222,7 +232,7 @@ enum class HouseholdCategory(
 
         fun fromId(id: String, fallbackType: TransactionType = TransactionType.EXPENSE): HouseholdCategory {
             return entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
-                ?: if (fallbackType == TransactionType.INCOME) OTHER_INCOME else GROCERIES
+                ?: if (fallbackType == TransactionType.INCOME) OTHER_INCOME else OTHER_EXPENSE
         }
     }
 }
@@ -230,6 +240,24 @@ enum class HouseholdCategory(
 enum class PeriodMode {
     MONTHLY,
     YEARLY
+}
+
+enum class DateFilterPreset {
+    TODAY,
+    YESTERDAY,
+    LAST_7_DAYS,
+    SINGLE_DATE,
+    CUSTOM_RANGE
+}
+
+data class DateFilterRange(
+    val startDateMillis: Long,
+    val endDateMillis: Long,
+    val preset: DateFilterPreset,
+    val label: String
+) {
+    fun contains(dateMillis: Long): Boolean =
+        dateMillis in startDateMillis..endDateMillis
 }
 
 enum class ThemePreference(val id: String, val label: String) {
@@ -245,10 +273,34 @@ enum class ThemePreference(val id: String, val label: String) {
 
 enum class AppTab {
     HOME,
+    UDHAR,
     INSIGHTS,
     BUDGETS,
     DATA
 }
+
+enum class HomeSubTab {
+    HISAB,
+    NEXT_DAY_PLAN
+}
+
+data class NextDayPlanItem(
+    val id: Long = 0L,
+    val title: String,
+    val category: HouseholdCategory = HouseholdCategory.GROCERIES,
+    val paymentMode: PaymentMode = PaymentMode.UPI,
+    val planYear: Int,
+    val planMonth: Int,
+    val planDay: Int,
+    val planDateMillis: Long,
+    val estimatedAmountPaise: Long = 0L,
+    val actualAmountPaise: Long = 0L,
+    val isPurchased: Boolean = false,
+    val needsPaymentUpdate: Boolean = false,
+    val linkedTransactionId: Long? = null,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
 
 data class FamilyTransaction(
     val id: Long = 0L,
@@ -261,7 +313,50 @@ data class FamilyTransaction(
     val day: Int,   // 1..31
     val dateMillis: Long,
     val note: String,
+    val customerName: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+enum class UdharType(val id: String, val label: String, val hinglishLabel: String) {
+    GAVE("GAVE", "You Gave", "Udhar Diya (Lena Hai)"),
+    GOT("GOT", "You Got", "Udhar Liya / Vasooli");
+
+    companion object {
+        fun fromId(id: String): UdharType =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GAVE
+    }
+}
+
+enum class UdharFilter {
+    ALL,
+    TO_RECEIVE,
+    TO_GIVE,
+    SETTLED
+}
+
+data class UdharEntry(
+    val id: Long = 0L,
+    val customerName: String,
+    val customerPhone: String = "",
+    val type: UdharType,
+    val amountPaise: Long,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class CustomerUdharSummary(
+    val customerName: String,
+    val customerPhone: String,
+    val totalGavePaise: Long,
+    val totalGotPaise: Long,
+    val netBalancePaise: Long, // > 0 means Lena Hai (To Receive), < 0 means Dena Hai (To Give)
+    val entryCount: Int,
+    val lastDateMillis: Long,
+    val entries: List<UdharEntry>
 )
 
 data class CategoryBudget(

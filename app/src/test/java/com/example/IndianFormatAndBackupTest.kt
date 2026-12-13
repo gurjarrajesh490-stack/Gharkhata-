@@ -2,12 +2,19 @@ package com.example
 
 import com.example.data.export.BackupExportManager
 import com.example.model.CategoryBudget
+import com.example.model.DateFilterPreset
+import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
+import com.example.model.UdharEntry
+import com.example.model.UdharType
 import com.example.util.IndianFormatUtils
+import com.example.util.WhatsAppHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +41,37 @@ class IndianFormatAndBackupTest {
     }
 
     @Test
+    fun whatsappNumberNormalization_handlesIndianFormats() {
+        assertEquals("919876543210", WhatsAppHelper.normalizeIndianWhatsAppNumber("9876543210"))
+        assertEquals("919876543210", WhatsAppHelper.normalizeIndianWhatsAppNumber("09876543210"))
+        assertEquals("919876543210", WhatsAppHelper.normalizeIndianWhatsAppNumber("+91 98765-43210"))
+        assertEquals("", WhatsAppHelper.normalizeIndianWhatsAppNumber("12345"))
+        assertEquals("", WhatsAppHelper.normalizeIndianWhatsAppNumber(""))
+    }
+
+    @Test
+    fun dateWiseFilterRange_matchesExactAndBoundaryDates() {
+        val dec05 = IndianFormatUtils.ymdToUtcMillis(2026, 12, 5)
+        val dec10 = IndianFormatUtils.ymdToUtcMillis(2026, 12, 10)
+        val dec12 = IndianFormatUtils.ymdToUtcMillis(2026, 12, 12)
+        val dec13 = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13)
+
+        val range = DateFilterRange(
+            startDateMillis = dec05,
+            endDateMillis = dec12,
+            preset = DateFilterPreset.CUSTOM_RANGE,
+            label = IndianFormatUtils.formatDateRangeLabel(dec05, dec12)
+        )
+
+        assertTrue(range.contains(dec05))
+        assertTrue(range.contains(dec10))
+        assertTrue(range.contains(dec12))
+        assertFalse(range.contains(dec13))
+        assertEquals("05 Dec – 12 Dec", range.label)
+        assertEquals("12 Dec 2026", IndianFormatUtils.formatDateRangeLabel(dec12, dec12))
+    }
+
+    @Test
     fun backupJsonAndCsv_roundTripsCleanly() {
         val manager = BackupExportManager()
         val sampleTx = listOf(
@@ -52,31 +90,77 @@ class IndianFormatAndBackupTest {
             FamilyTransaction(
                 id = 2L,
                 type = TransactionType.EXPENSE,
-                amountPaise = 65_00L,
-                category = HouseholdCategory.MILK_DAILY,
+                amountPaise = 650_00L,
+                category = HouseholdCategory.OTHER_EXPENSE,
                 paymentMode = PaymentMode.UPI,
                 year = 2026,
                 month = 12,
                 day = 12,
                 dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 12),
-                note = "Doodh, bread"
+                note = "Saman, delivery",
+                customerName = "Ramesh Ji"
             )
         )
         val sampleBudgets = listOf(
             CategoryBudget(HouseholdCategory.GROCERIES, 10_000_00L)
         )
+        val sampleUdhar = listOf(
+            UdharEntry(
+                id = 1L,
+                customerName = "Ramesh Ji",
+                customerPhone = "9876543210",
+                type = UdharType.GAVE,
+                amountPaise = 2_500_00L,
+                year = 2026,
+                month = 12,
+                day = 12,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 12),
+                note = "Kirana udhar"
+            )
+        )
+        val samplePlans = listOf(
+            NextDayPlanItem(
+                id = 5L,
+                title = "Sabzi & Tamatar",
+                category = HouseholdCategory.GROCERIES,
+                paymentMode = PaymentMode.UPI,
+                planYear = 2026,
+                planMonth = 12,
+                planDay = 13,
+                planDateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13),
+                estimatedAmountPaise = 250_00L,
+                actualAmountPaise = 0L,
+                note = "2 kg",
+                isPurchased = true,
+                needsPaymentUpdate = true,
+                linkedTransactionId = 2L
+            )
+        )
 
-        val json = manager.exportToJson(sampleTx, sampleBudgets)
+        val json = manager.exportToJson(sampleTx, sampleBudgets, sampleUdhar, samplePlans)
         val restored = manager.parseFromJson(json).getOrThrow()
 
         assertEquals(2, restored.transactions.size)
         assertEquals(1_25_000_00L, restored.transactions[0].amountPaise)
-        assertEquals("Doodh, bread", restored.transactions[1].note)
+        assertEquals("Saman, delivery", restored.transactions[1].note)
+        assertEquals("Ramesh Ji", restored.transactions[1].customerName)
+        assertEquals(HouseholdCategory.OTHER_EXPENSE, restored.transactions[1].category)
         assertEquals(1, restored.budgets.size)
         assertEquals(10_000_00L, restored.budgets[0].monthlyLimitPaise)
+        assertEquals(1, restored.udharEntries.size)
+        assertEquals("Ramesh Ji", restored.udharEntries[0].customerName)
+        assertEquals(2_500_00L, restored.udharEntries[0].amountPaise)
+        assertEquals(1, restored.nextDayPlans.size)
+        assertEquals("Sabzi & Tamatar", restored.nextDayPlans[0].title)
+        assertEquals(250_00L, restored.nextDayPlans[0].estimatedAmountPaise)
+        assertEquals("2 kg", restored.nextDayPlans[0].note)
+        assertTrue(restored.nextDayPlans[0].isPurchased)
+        assertTrue(restored.nextDayPlans[0].needsPaymentUpdate)
+        assertEquals(null, restored.nextDayPlans[0].linkedTransactionId)
 
         val csv = manager.exportToCsv(sampleTx)
-        assertTrue(csv.contains("\"Doodh, bread\""))
+        assertTrue(csv.contains("\"Saman, delivery\""))
+        assertTrue(csv.contains("Ramesh Ji"))
         assertTrue(csv.contains("₹1,25,000"))
     }
 }

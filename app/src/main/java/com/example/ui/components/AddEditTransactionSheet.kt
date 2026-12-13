@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +78,7 @@ fun AddEditTransactionSheet(
     editingTransaction: FamilyTransaction?,
     defaultYear: Int,
     defaultMonth: Int,
+    knownCustomerNames: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
         existingId: Long,
@@ -86,9 +89,11 @@ fun AddEditTransactionSheet(
         year: Int,
         month: Int,
         day: Int,
-        note: String
+        note: String,
+        customerName: String
     ) -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Long) -> Unit,
+    onShareEntry: (FamilyTransaction) -> Unit = {}
 ) {
     val financialColors = LocalFinancialColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -124,6 +129,7 @@ fun AddEditTransactionSheet(
     var pickedMonth by remember { mutableIntStateOf(initialDate.second) }
     var pickedDay by remember { mutableIntStateOf(initialDate.third) }
     var noteText by remember { mutableStateOf(editingTransaction?.note ?: "") }
+    var customerNameText by remember { mutableStateOf(editingTransaction?.customerName ?: "") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -179,6 +185,16 @@ fun AddEditTransactionSheet(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (editingTransaction != null) {
+                        IconButton(
+                            onClick = { onShareEntry(editingTransaction) },
+                            modifier = Modifier.testTag("share_entry_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.cd_share_kharcha),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(
                             onClick = { showDeleteConfirm = true },
                             modifier = Modifier.testTag("delete_entry_button")
@@ -457,6 +473,58 @@ fun AddEditTransactionSheet(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
+            // Customer / Person link when Other Expense is chosen (or already attached)
+            if (selectedCategory == HouseholdCategory.OTHER_EXPENSE || customerNameText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = customerNameText,
+                    onValueChange = { customerNameText = it.take(80) },
+                    label = { Text("Customer / Person Name (Optional)") },
+                    placeholder = { Text("e.g., Ramesh Ji, Shop Customer") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonOutline,
+                            contentDescription = null
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("entry_customer_input")
+                )
+
+                if (knownCustomerNames.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        knownCustomerNames.forEach { name ->
+                            val isSelected = name.equals(customerNameText.trim(), ignoreCase = true)
+                            Surface(
+                                shape = RoundedCornerShape(100.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .clickable { customerNameText = name }
+                            ) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
 
             // Payment Mode selector
@@ -580,7 +648,8 @@ fun AddEditTransactionSheet(
                         pickedYear,
                         pickedMonth,
                         pickedDay,
-                        noteText
+                        noteText,
+                        customerNameText
                     )
                 },
                 shape = RoundedCornerShape(16.dp),

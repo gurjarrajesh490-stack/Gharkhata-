@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.model.ThemePreference
 import com.example.ui.FinanceUiState
 import com.example.ui.theme.LocalFinancialColors
@@ -87,7 +88,7 @@ fun DataSettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Private on-device ledger, JSON backup & CSV export",
+                    text = "Private on-device ledger · v${BuildConfig.VERSION_NAME} (data safe across updates)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -131,7 +132,7 @@ fun DataSettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "${uiState.totalAllTimeTransactions} family entries · ${uiState.totalConfiguredBudgets} monthly budgets saved privately on your phone.",
+                            text = "${uiState.totalAllTimeTransactions} entries · ${uiState.totalAllTimeUdharEntries} udhar · ${uiState.totalAllTimePlans} plans · ${uiState.totalConfiguredBudgets} budgets saved locally.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -275,7 +276,7 @@ fun DataSettingsScreen(
             title = { Text("Restore Backup?") },
             text = {
                 Text(
-                    text = "Found ${pending.transactions.size} entries and ${pending.budgets.size} category budgets.\n\n" +
+                    text = "Found ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar records, ${pending.nextDayPlans.size} plans, and ${pending.budgets.size} category budgets.\n\n" +
                         "Choose Merge to keep existing records and add backup entries, or Replace All to overwrite current data."
                 )
             },

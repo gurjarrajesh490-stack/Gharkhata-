@@ -126,6 +126,16 @@ object IndianFormatUtils {
         )
     }
 
+    fun tomorrowYmd(): YmdDate {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_MONTH, 1)
+        return YmdDate(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
     fun ymdToUtcMillis(year: Int, month: Int, day: Int): Long {
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         cal.clear()
@@ -177,6 +187,31 @@ object IndianFormatUtils {
                 String.format(Locale.US, "%02d %s", day, monthShortName(month))
             else ->
                 formatFullDate(year, month, day)
+        }
+    }
+
+    fun daysAgoYmd(daysAgo: Int): YmdDate {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_MONTH, -daysAgo)
+        return YmdDate(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun formatShortDate(year: Int, month: Int, day: Int): String =
+        String.format(Locale.US, "%02d %s", day, monthShortName(month))
+
+    fun formatDateRangeLabel(startMillis: Long, endMillis: Long): String {
+        val start = utcMillisToYmd(startMillis)
+        val end = utcMillisToYmd(endMillis)
+        return if (start == end) {
+            formatFullDate(start.year, start.month, start.day)
+        } else if (start.year == end.year) {
+            "${formatShortDate(start.year, start.month, start.day)} – ${formatShortDate(end.year, end.month, end.day)}"
+        } else {
+            "${formatFullDate(start.year, start.month, start.day)} – ${formatFullDate(end.year, end.month, end.day)}"
         }
     }
 

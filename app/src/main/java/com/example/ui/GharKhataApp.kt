@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChartOutline
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material3.Badge
@@ -61,16 +67,34 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AppTab
 import com.example.model.FamilyTransaction
+import com.example.model.HomeSubTab
+import com.example.model.NextDayPlanItem
+import com.example.model.PaymentMode
+import com.example.model.UdharEntry
+import com.example.model.UdharType
+import com.example.ui.components.AddEditNextDayPlanSheet
 import com.example.ui.components.AddEditTransactionSheet
+import com.example.ui.components.AddEditUdharSheet
+import com.example.ui.components.ConfirmPurchasePaymentSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DataSettingsScreen
 import com.example.ui.screens.InsightsScreen
+import com.example.ui.screens.UdharScreen
 import com.example.ui.theme.GharKhataTheme
 import com.example.util.IndianFormatUtils
+import com.example.util.PaymentNotificationHelper
+import com.example.util.WhatsAppHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class PendingNotificationPayment(
+    val planId: Long,
+    val amountPaise: Long,
+    val paymentMode: PaymentMode,
+    val note: String
+)
 
 private data class NavDestination(
     val tab: AppTab,
@@ -87,6 +111,13 @@ private val appDestinations = listOf(
         selectedIcon = Icons.Rounded.Home,
         unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_tab_home"
+    ),
+    NavDestination(
+        tab = AppTab.UDHAR,
+        labelRes = R.string.nav_udhar,
+        selectedIcon = Icons.Rounded.Groups,
+        unselectedIcon = Icons.Outlined.Groups,
+        testTag = "nav_tab_udhar"
     ),
     NavDestination(
         tab = AppTab.INSIGHTS,
@@ -113,7 +144,9 @@ private val appDestinations = listOf(
 
 @Composable
 fun GharKhataApp(
-    viewModel: FinanceViewModel = viewModel()
+    viewModel: FinanceViewModel = viewModel(),
+    openPlanItemIdFromNotification: Long? = null,
+    onConsumedNotificationPlanId: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -123,14 +156,65 @@ fun GharKhataApp(
     var showEntrySheet by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<FamilyTransaction?>(null) }
 
+    var showUdharSheet by remember { mutableStateOf(false) }
+    var editingUdhar by remember { mutableStateOf<UdharEntry?>(null) }
+    var prefillUdharCustomer by remember { mutableStateOf("") }
+    var prefillUdharPhone by remember { mutableStateOf("") }
+    var prefillUdharType by remember { mutableStateOf(UdharType.GAVE) }
+
+    var showPlanSheet by remember { mutableStateOf(false) }
+    var editingPlanItem by remember { mutableStateOf<NextDayPlanItem?>(null) }
+    var paymentSheetPlanItem by remember { mutableStateOf<NextDayPlanItem?>(null) }
+    var pendingNotificationPayment by remember { mutableStateOf<PendingNotificationPayment?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val pending = pendingNotificationPayment
+        pendingNotificationPayment = null
+        if (pending != null) {
+            viewModel.markPlanPurchasedOrUpdatePayment(
+                planId = pending.planId,
+                amountPaise = pending.amountPaise,
+                paymentMode = pending.paymentMode,
+                needsPaymentUpdateLater = true,
+                noteOverride = pending.note
+            )
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
 
-    BackHandler(enabled = uiState.selectedTab != AppTab.HOME) {
-        viewModel.selectTab(AppTab.HOME)
+    LaunchedEffect(openPlanItemIdFromNotification, uiState.nextDayPlans) {
+        val targetId = openPlanItemIdFromNotification ?: return@LaunchedEffect
+        viewModel.selectHomeSubTab(HomeSubTab.NEXT_DAY_PLAN)
+        val matched = uiState.nextDayPlans.firstOrNull { it.id == targetId }
+        if (matched != null) {
+            paymentSheetPlanItem = matched
+            onConsumedNotificationPlanId()
+        }
+    }
+
+    BackHandler(
+        enabled = uiState.selectedTab != AppTab.HOME || uiState.homeSubTab != HomeSubTab.HISAB
+    ) {
+        if (uiState.selectedTab == AppTab.HOME && uiState.homeSubTab != HomeSubTab.HISAB) {
+            viewModel.selectHomeSubTab(HomeSubTab.HISAB)
+        } else {
+            viewModel.selectTab(AppTab.HOME)
+        }
+    }
+
+    val openNewUdhar: (String, String, UdharType) -> Unit = { name, phone, type ->
+        editingUdhar = null
+        prefillUdharCustomer = name
+        prefillUdharPhone = phone
+        prefillUdharType = type
+        showUdharSheet = true
     }
 
     // SAF Launcher: Export JSON Backup
@@ -203,6 +287,27 @@ fun GharKhataApp(
 
     GharKhataTheme(themePreference = uiState.themePreference) {
         val totalBudgetAlerts = uiState.budgetExceededCount + uiState.budgetWarningCount
+        val isUdharTab = uiState.selectedTab == AppTab.UDHAR
+        val isPlanMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN
+
+        val fabLabelRes = when {
+            isPlanMode -> R.string.action_add_plan
+            isUdharTab -> R.string.action_add_udhar
+            else -> R.string.action_add_entry
+        }
+        val onFabClick: () -> Unit = {
+            when {
+                isPlanMode -> {
+                    editingPlanItem = null
+                    showPlanSheet = true
+                }
+                isUdharTab -> openNewUdhar("", "", UdharType.GAVE)
+                else -> {
+                    editingTransaction = null
+                    showEntrySheet = true
+                }
+            }
+        }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
@@ -219,12 +324,14 @@ fun GharKhataApp(
                     when (uiState.selectedTab) {
                         AppTab.HOME -> DashboardScreen(
                             uiState = uiState,
+                            onSelectHomeSubTab = viewModel::selectHomeSubTab,
                             onPeriodModeChange = viewModel::setPeriodMode,
                             onStepPeriod = viewModel::stepPeriod,
                             onSelectMonthYear = viewModel::selectMonthYear,
                             onJumpToToday = viewModel::jumpToCurrentPeriod,
                             onTypeFilterChange = viewModel::setTypeFilter,
                             onSearchQueryChange = viewModel::setSearchQuery,
+                            onDateFilterChange = viewModel::setTransactionDateFilter,
                             onAddClick = {
                                 editingTransaction = null
                                 showEntrySheet = true
@@ -234,6 +341,69 @@ fun GharKhataApp(
                                 showEntrySheet = true
                             },
                             onOpenBudgets = { viewModel.selectTab(AppTab.BUDGETS) },
+                            onShareKharcha = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Kharcha Summary",
+                                    body = viewModel.buildPeriodKharchaShareText()
+                                )
+                            },
+                            onAddPlanClick = {
+                                editingPlanItem = null
+                                showPlanSheet = true
+                            },
+                            onEditPlanItem = { item ->
+                                editingPlanItem = item
+                                showPlanSheet = true
+                            },
+                            onMarkBoughtOrUpdatePayment = { item ->
+                                paymentSheetPlanItem = item
+                            },
+                            onSharePlanList = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata — Kal Kya Lana Hai",
+                                    body = viewModel.buildNextDayPlanShareText()
+                                )
+                            },
+                            modifier = constrainedModifier
+                        )
+
+                        AppTab.UDHAR -> UdharScreen(
+                            uiState = uiState,
+                            onFilterChange = viewModel::setUdharFilter,
+                            onSearchQueryChange = viewModel::setUdharSearchQuery,
+                            onDateFilterChange = viewModel::setUdharDateFilter,
+                            onAddUdharClick = { openNewUdhar("", "", UdharType.GAVE) },
+                            onQuickAddForCustomer = { customer, type ->
+                                openNewUdhar(customer.customerName, customer.customerPhone, type)
+                            },
+                            onEditEntry = { entry ->
+                                editingUdhar = entry
+                                showUdharSheet = true
+                            },
+                            onSettleCustomer = viewModel::settleCustomerUdhar,
+                            onSendWhatsAppReminder = { customer ->
+                                WhatsAppHelper.sendWhatsAppReminder(
+                                    context = context,
+                                    rawPhone = customer.customerPhone,
+                                    message = viewModel.buildWhatsAppUdharReminderText(customer)
+                                )
+                            },
+                            onShareAllUdhar = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Udhar Summary",
+                                    body = viewModel.buildAllUdharShareText()
+                                )
+                            },
+                            onShareCustomerUdhar = { customer ->
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Udhar — ${customer.customerName}",
+                                    body = viewModel.buildCustomerUdharShareText(customer)
+                                )
+                            },
                             modifier = constrainedModifier
                         )
 
@@ -243,13 +413,20 @@ fun GharKhataApp(
                             onStepPeriod = viewModel::stepPeriod,
                             onSelectMonthYear = viewModel::selectMonthYear,
                             onJumpToToday = viewModel::jumpToCurrentPeriod,
+                            onDateFilterChange = viewModel::setTransactionDateFilter,
+                            onShareKharcha = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Kharcha Report",
+                                    body = viewModel.buildPeriodKharchaShareText()
+                                )
+                            },
                             modifier = constrainedModifier
                         )
 
                         AppTab.BUDGETS -> BudgetsScreen(
                             uiState = uiState,
                             onStepMonth = { delta ->
-                                // Ensure monthly step even if user was in Yearly mode
                                 var newMonth = uiState.selectedMonth + delta
                                 var newYear = uiState.selectedYear
                                 if (newMonth > 12) {
@@ -305,10 +482,7 @@ fun GharKhataApp(
                             header = {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 FloatingActionButton(
-                                    onClick = {
-                                        editingTransaction = null
-                                        showEntrySheet = true
-                                    },
+                                    onClick = onFabClick,
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
                                     shape = RoundedCornerShape(16.dp),
@@ -316,7 +490,7 @@ fun GharKhataApp(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
-                                        contentDescription = stringResource(R.string.action_add_entry)
+                                        contentDescription = stringResource(fabLabelRes)
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -325,6 +499,11 @@ fun GharKhataApp(
                         ) {
                             appDestinations.forEach { dest ->
                                 val selected = uiState.selectedTab == dest.tab
+                                val tabAlerts = when (dest.tab) {
+                                    AppTab.HOME -> uiState.pendingPaymentUpdateCount
+                                    AppTab.BUDGETS -> totalBudgetAlerts
+                                    else -> 0
+                                }
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(dest.tab) },
@@ -332,7 +511,7 @@ fun GharKhataApp(
                                         TabIconWithBadge(
                                             dest = dest,
                                             selected = selected,
-                                            alertCount = if (dest.tab == AppTab.BUDGETS) totalBudgetAlerts else 0
+                                            alertCount = tabAlerts
                                         )
                                     },
                                     label = { Text(stringResource(dest.labelRes)) },
@@ -357,10 +536,7 @@ fun GharKhataApp(
                     floatingActionButton = {
                         if (uiState.selectedTab != AppTab.DATA) {
                             ExtendedFloatingActionButton(
-                                onClick = {
-                                    editingTransaction = null
-                                    showEntrySheet = true
-                                },
+                                onClick = onFabClick,
                                 icon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
@@ -369,7 +545,7 @@ fun GharKhataApp(
                                 },
                                 text = {
                                     Text(
-                                        text = stringResource(R.string.action_add_entry),
+                                        text = stringResource(fabLabelRes),
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                 },
@@ -387,6 +563,11 @@ fun GharKhataApp(
                         ) {
                             appDestinations.forEach { dest ->
                                 val selected = uiState.selectedTab == dest.tab
+                                val tabAlerts = when (dest.tab) {
+                                    AppTab.HOME -> uiState.pendingPaymentUpdateCount
+                                    AppTab.BUDGETS -> totalBudgetAlerts
+                                    else -> 0
+                                }
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(dest.tab) },
@@ -394,7 +575,7 @@ fun GharKhataApp(
                                         TabIconWithBadge(
                                             dest = dest,
                                             selected = selected,
-                                            alertCount = if (dest.tab == AppTab.BUDGETS) totalBudgetAlerts else 0
+                                            alertCount = tabAlerts
                                         )
                                     },
                                     label = { Text(stringResource(dest.labelRes)) },
@@ -419,11 +600,12 @@ fun GharKhataApp(
                 editingTransaction = editingTransaction,
                 defaultYear = uiState.selectedYear,
                 defaultMonth = uiState.selectedMonth,
+                knownCustomerNames = uiState.knownCustomerNames,
                 onDismiss = {
                     showEntrySheet = false
                     editingTransaction = null
                 },
-                onSave = { existingId, type, amountPaise, category, paymentMode, year, month, day, note ->
+                onSave = { existingId, type, amountPaise, category, paymentMode, year, month, day, note, customerName ->
                     viewModel.saveTransaction(
                         existingId = existingId,
                         type = type,
@@ -433,7 +615,8 @@ fun GharKhataApp(
                         year = year,
                         month = month,
                         day = day,
-                        note = note
+                        note = note,
+                        customerName = customerName
                     )
                     showEntrySheet = false
                     editingTransaction = null
@@ -442,10 +625,130 @@ fun GharKhataApp(
                     viewModel.deleteTransaction(id)
                     showEntrySheet = false
                     editingTransaction = null
+                },
+                onShareEntry = { tx ->
+                    sharePlainText(
+                        context = context,
+                        subject = "GharKhata Entry",
+                        body = viewModel.buildSingleTransactionShareText(tx)
+                    )
+                }
+            )
+        }
+
+        if (showUdharSheet) {
+            AddEditUdharSheet(
+                editingEntry = editingUdhar,
+                prefillCustomerName = prefillUdharCustomer,
+                prefillCustomerPhone = prefillUdharPhone,
+                prefillType = prefillUdharType,
+                knownCustomerNames = uiState.knownCustomerNames,
+                onDismiss = {
+                    showUdharSheet = false
+                    editingUdhar = null
+                },
+                onSave = { existingId, customerName, customerPhone, type, amountPaise, year, month, day, note ->
+                    viewModel.saveUdharEntry(
+                        existingId = existingId,
+                        customerName = customerName,
+                        customerPhone = customerPhone,
+                        type = type,
+                        amountPaise = amountPaise,
+                        year = year,
+                        month = month,
+                        day = day,
+                        note = note
+                    )
+                    showUdharSheet = false
+                    editingUdhar = null
+                },
+                onDelete = { id ->
+                    viewModel.deleteUdharEntry(id)
+                    showUdharSheet = false
+                    editingUdhar = null
+                }
+            )
+        }
+
+        if (showPlanSheet) {
+            AddEditNextDayPlanSheet(
+                editingItem = editingPlanItem,
+                onDismiss = {
+                    showPlanSheet = false
+                    editingPlanItem = null
+                },
+                onSave = { existingId, title, category, paymentMode, planYear, planMonth, planDay, estPaise, note ->
+                    viewModel.saveNextDayPlan(
+                        existingId = existingId,
+                        title = title,
+                        category = category,
+                        paymentMode = paymentMode,
+                        planYear = planYear,
+                        planMonth = planMonth,
+                        planDay = planDay,
+                        estimatedAmountPaise = estPaise,
+                        note = note
+                    )
+                    showPlanSheet = false
+                    editingPlanItem = null
+                },
+                onDelete = { id ->
+                    viewModel.deleteNextDayPlan(id)
+                    showPlanSheet = false
+                    editingPlanItem = null
+                }
+            )
+        }
+
+        paymentSheetPlanItem?.let { item ->
+            ConfirmPurchasePaymentSheet(
+                planItem = item,
+                onDismiss = { paymentSheetPlanItem = null },
+                onConfirmFinalPrice = { amountPaise, paymentMode, note ->
+                    viewModel.markPlanPurchasedOrUpdatePayment(
+                        planId = item.id,
+                        amountPaise = amountPaise,
+                        paymentMode = paymentMode,
+                        needsPaymentUpdateLater = false,
+                        noteOverride = note
+                    )
+                    paymentSheetPlanItem = null
+                },
+                onMarkBoughtPricePending = { estimateOrZeroPaise, paymentMode, note ->
+                    paymentSheetPlanItem = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !PaymentNotificationHelper.hasNotificationPermission(context)
+                    ) {
+                        pendingNotificationPayment = PendingNotificationPayment(
+                            planId = item.id,
+                            amountPaise = estimateOrZeroPaise,
+                            paymentMode = paymentMode,
+                            note = note
+                        )
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.markPlanPurchasedOrUpdatePayment(
+                            planId = item.id,
+                            amountPaise = estimateOrZeroPaise,
+                            paymentMode = paymentMode,
+                            needsPaymentUpdateLater = true,
+                            noteOverride = note
+                        )
+                    }
                 }
             )
         }
     }
+}
+
+private fun sharePlainText(context: Context, subject: String, body: String) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+    }
+    val chooser = Intent.createChooser(sendIntent, subject)
+    context.startActivity(chooser)
 }
 
 @Composable

@@ -32,12 +32,16 @@ jobs:
       - name: Prepare signing keystore and env
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           [ -f .env ] || cp .env.example .env || touch .env
 
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
           elif [ ! -f debug.keystore ]; then
+            echo "WARNING: debug.keystore.base64 not found; generating fallback keystore."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -55,6 +59,10 @@ jobs:
           else
             echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
           fi
+
+          NEXT_VERSION_CODE=$((2 + GITHUB_RUN_NUMBER))
+          echo "APP_VERSION_CODE=$NEXT_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=1.2.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -102,11 +110,11 @@ jobs:
       - name: Publish direct download GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: GharKhata v1.0.${{ github.run_number }}
+          tag_name: v1.2.${{ github.run_number }}
+          name: GharKhata v1.2.${{ github.run_number }}
           body: |
-            Direct download files for **GharKhata**:
-            - **APK** (Android phone par seedha install karne ke liye)
+            Direct download files for **GharKhata v1.2.${{ github.run_number }}** (In-place update — purane app ko delete kiye bina seedha update karein, sara data safe rahega):
+            - **APK** (Android phone par seedha update/install karne ke liye)
             - **AAB** (Google Play Store bundle format)
           make_latest: true
           files: |
