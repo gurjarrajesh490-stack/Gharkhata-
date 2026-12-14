@@ -11,6 +11,9 @@ import com.example.data.local.toEntity
 import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.MilkCustomer
+import com.example.model.MilkSaleEntry
+import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
@@ -27,6 +30,7 @@ class FinanceRepository(
     private val budgetDao = database.budgetDao()
     private val udharDao = database.udharDao()
     private val nextDayPlanDao = database.nextDayPlanDao()
+    private val milkSalesDao = database.milkSalesDao()
 
     val allTransactions: Flow<List<FamilyTransaction>> =
         transactionDao.observeAllTransactions().map { list -> list.map { it.toDomain() } }
@@ -39,6 +43,12 @@ class FinanceRepository(
 
     val allNextDayPlans: Flow<List<NextDayPlanItem>> =
         nextDayPlanDao.observeAllPlans().map { list -> list.map { it.toDomain() } }
+
+    val allMilkCustomers: Flow<List<MilkCustomer>> =
+        milkSalesDao.observeAllCustomers().map { list -> list.map { it.toDomain() } }
+
+    val allMilkSaleEntries: Flow<List<MilkSaleEntry>> =
+        milkSalesDao.observeAllSaleEntries().map { list -> list.map { it.toDomain() } }
 
     /**
      * Saves or updates a transaction. If this transaction is linked to a Next Day Plan item,
@@ -225,12 +235,127 @@ class FinanceRepository(
         budgetDao.deleteBudget(category.id)
     }
 
+    suspend fun saveMilkCustomer(customer: MilkCustomer): Long {
+        return if (customer.id == 0L) {
+            milkSalesDao.insertCustomer(customer.toEntity())
+        } else {
+            milkSalesDao.updateCustomer(customer.toEntity())
+            customer.id
+        }
+    }
+
+    suspend fun deleteMilkCustomer(customerId: Long) {
+        database.withTransaction {
+            milkSalesDao.deleteSaleEntriesByCustomerId(customerId)
+            milkSalesDao.deleteCustomerById(customerId)
+        }
+    }
+
+    suspend fun upsertMilkSaleEntry(
+        customer: MilkCustomer,
+        year: Int,
+        month: Int,
+        day: Int,
+        status: MilkSaleStatus,
+        quantity: Double,
+        ratePaise: Long,
+        note: String = ""
+    ) {
+        database.withTransaction {
+            val existing = milkSalesDao.getSaleEntryForCustomerAndDate(customer.id, year, month, day)
+            val safeQty = if (status == MilkSaleStatus.ABSENT) 0.0 else quantity.coerceAtLeast(0.0)
+            val safeRate = ratePaise.coerceAtLeast(0L)
+            val totalPaise = if (status == MilkSaleStatus.ABSENT) {
+                0L
+            } else {
+                IndianFormatUtils.computeSaleAmountPaise(safeQty, safeRate)
+            }
+            val dateMillis = IndianFormatUtils.ymdToUtcMillis(year, month, day)
+            val entry = MilkSaleEntry(
+                id = existing?.id ?: 0L,
+                customerId = customer.id,
+                customerName = customer.customerName,
+                itemName = customer.itemName,
+                unitLabel = customer.unitLabel,
+                year = year,
+                month = month,
+                day = day,
+                dateMillis = dateMillis,
+                status = status,
+                quantity = safeQty,
+                ratePaise = safeRate,
+                totalAmountPaise = totalPaise,
+                note = note.trim(),
+                createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+            )
+            if (existing == null) {
+                milkSalesDao.insertSaleEntry(entry.toEntity())
+            } else {
+                milkSalesDao.updateSaleEntry(entry.toEntity())
+            }
+        }
+    }
+
+    suspend fun markAllPendingCustomersSameForDate(
+        customers: List<MilkCustomer>,
+        year: Int,
+        month: Int,
+        day: Int
+    ): Int {
+        var savedCount = 0
+        database.withTransaction {
+            val dateMillis = IndianFormatUtils.ymdToUtcMillis(year, month, day)
+            customers.filter { it.isActive }.forEach { customer ->
+                val existing = milkSalesDao.getSaleEntryForCustomerAndDate(customer.id, year, month, day)
+                if (existing == null) {
+                    val totalPaise = IndianFormatUtils.computeSaleAmountPaise(
+                        customer.defaultQuantity,
+                        customer.defaultRatePaise
+                    )
+                    milkSalesDao.insertSaleEntry(
+                        MilkSaleEntry(
+                            id = 0L,
+                            customerId = customer.id,
+                            customerName = customer.customerName,
+                            itemName = customer.itemName,
+                            unitLabel = customer.unitLabel,
+                            year = year,
+                            month = month,
+                            day = day,
+                            dateMillis = dateMillis,
+                            status = MilkSaleStatus.DELIVERED,
+                            quantity = customer.defaultQuantity,
+                            ratePaise = customer.defaultRatePaise,
+                            totalAmountPaise = totalPaise,
+                            note = ""
+                        ).toEntity()
+                    )
+                    savedCount += 1
+                }
+            }
+        }
+        return savedCount
+    }
+
+    suspend fun deleteMilkSaleEntry(entryId: Long) {
+        milkSalesDao.deleteSaleEntryById(entryId)
+    }
+
     suspend fun exportJsonBackup(): String {
         val transactions = transactionDao.getAllTransactionsSnapshot().map { it.toDomain() }
         val budgets = budgetDao.getAllBudgetsSnapshot().map { it.toDomain() }
         val udhar = udharDao.getAllUdharSnapshot().map { it.toDomain() }
         val plans = nextDayPlanDao.getAllPlansSnapshot().map { it.toDomain() }
-        return backupExportManager.exportToJson(transactions, budgets, udhar, plans)
+        val milkCustomers = milkSalesDao.getAllCustomersSnapshot().map { it.toDomain() }
+        val milkSales = milkSalesDao.getAllSaleEntriesSnapshot().map { it.toDomain() }
+        return backupExportManager.exportToJson(
+            transactions = transactions,
+            budgets = budgets,
+            udharEntries = udhar,
+            nextDayPlans = plans,
+            milkCustomers = milkCustomers,
+            milkSaleEntries = milkSales
+        )
     }
 
     suspend fun exportCsv(): String {
@@ -248,6 +373,8 @@ class FinanceRepository(
                 budgetDao.deleteAllBudgets()
                 udharDao.deleteAllUdhar()
                 nextDayPlanDao.deleteAllPlans()
+                milkSalesDao.deleteAllSaleEntries()
+                milkSalesDao.deleteAllCustomers()
             }
             if (data.transactions.isNotEmpty()) {
                 transactionDao.insertAll(data.transactions.map { it.copy(id = 0L).toEntity() })
@@ -269,6 +396,57 @@ class FinanceRepository(
             if (data.nextDayPlans.isNotEmpty()) {
                 nextDayPlanDao.insertAll(data.nextDayPlans.map { it.copy(id = 0L, linkedTransactionId = null).toEntity() })
             }
+
+            if (data.milkCustomers.isNotEmpty() || data.milkSaleEntries.isNotEmpty()) {
+                val existingCustomers = milkSalesDao.getAllCustomersSnapshot().map { it.toDomain() }
+                val legacyIdToNewId = mutableMapOf<Long, Long>()
+                val nameToNewId = mutableMapOf<String, Long>()
+                existingCustomers.forEach { c ->
+                    nameToNewId[c.customerName.trim().lowercase()] = c.id
+                }
+
+                data.milkCustomers.forEach { customer ->
+                    val nameKey = customer.customerName.trim().lowercase()
+                    val resolvedId = nameToNewId[nameKey] ?: milkSalesDao.insertCustomer(
+                        customer.copy(id = 0L).toEntity()
+                    ).also { newId ->
+                        nameToNewId[nameKey] = newId
+                    }
+                    if (customer.id > 0L) {
+                        legacyIdToNewId[customer.id] = resolvedId
+                    }
+                }
+
+                data.milkSaleEntries.forEach { entry ->
+                    val nameKey = entry.customerName.trim().lowercase()
+                    val resolvedCustomerId = legacyIdToNewId[entry.customerId]
+                        ?: nameToNewId[nameKey]
+                        ?: milkSalesDao.insertCustomer(
+                            MilkCustomer(
+                                id = 0L,
+                                customerName = entry.customerName,
+                                itemName = entry.itemName,
+                                unitLabel = entry.unitLabel,
+                                defaultQuantity = if (entry.quantity > 0.0) entry.quantity else 1.0,
+                                defaultRatePaise = if (entry.ratePaise > 0L) entry.ratePaise else 7000L
+                            ).toEntity()
+                        ).also { newId ->
+                            nameToNewId[nameKey] = newId
+                        }
+
+                    val existingEntry = milkSalesDao.getSaleEntryForCustomerAndDate(
+                        customerId = resolvedCustomerId,
+                        year = entry.year,
+                        month = entry.month,
+                        day = entry.day
+                    )
+                    if (existingEntry == null) {
+                        milkSalesDao.insertSaleEntry(
+                            entry.copy(id = 0L, customerId = resolvedCustomerId).toEntity()
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -278,6 +456,8 @@ class FinanceRepository(
             budgetDao.deleteAllBudgets()
             udharDao.deleteAllUdhar()
             nextDayPlanDao.deleteAllPlans()
+            milkSalesDao.deleteAllSaleEntries()
+            milkSalesDao.deleteAllCustomers()
         }
     }
 

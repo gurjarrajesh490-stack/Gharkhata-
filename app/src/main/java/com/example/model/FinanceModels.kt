@@ -281,6 +281,7 @@ enum class AppTab {
 
 enum class HomeSubTab {
     HISAB,
+    MILK_SALES,
     NEXT_DAY_PLAN
 }
 
@@ -392,4 +393,72 @@ data class MonthlyComparisonPoint(
     val label: String,
     val incomePaise: Long,
     val expensePaise: Long
+)
+
+enum class MilkSaleStatus(val id: String, val label: String) {
+    DELIVERED("DELIVERED", "Diya"),
+    ABSENT("ABSENT", "Absent");
+
+    companion object {
+        fun fromId(id: String): MilkSaleStatus =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DELIVERED
+    }
+}
+
+enum class MilkDailyFilter {
+    ALL,
+    PENDING,
+    DELIVERED,
+    ABSENT
+}
+
+data class MilkCustomer(
+    val id: Long = 0L,
+    val customerName: String,
+    val customerPhone: String = "",
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRatePaise: Long = 7000L,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class MilkSaleEntry(
+    val id: Long = 0L,
+    val customerId: Long,
+    val customerName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val status: MilkSaleStatus = MilkSaleStatus.DELIVERED,
+    val quantity: Double = 0.0,
+    val ratePaise: Long = 0L,
+    val totalAmountPaise: Long = 0L,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class DailyMilkCustomerRow(
+    val customer: MilkCustomer,
+    val entryForDate: MilkSaleEntry?,
+    val isSameAsDefault: Boolean,
+    val monthTotalQty: Double,
+    val monthTotalAmountPaise: Long,
+    val monthPresentDays: Int,
+    val monthAbsentDays: Int
+)
+
+data class CustomerMonthlyMilkSummary(
+    val customer: MilkCustomer,
+    val year: Int,
+    val month: Int,
+    val entries: List<MilkSaleEntry>,
+    val presentDays: Int,
+    val absentDays: Int,
+    val totalQuantity: Double,
+    val totalAmountPaise: Long
 )

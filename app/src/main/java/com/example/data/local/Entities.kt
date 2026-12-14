@@ -6,6 +6,9 @@ import androidx.room.PrimaryKey
 import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.MilkCustomer
+import com.example.model.MilkSaleEntry
+import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
@@ -83,6 +86,50 @@ data class NextDayPlanEntity(
     val isPurchased: Boolean = false,
     val needsPaymentUpdate: Boolean = false,
     val linkedTransactionId: Long? = null,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "milk_customers",
+    indices = [
+        Index(value = ["customerName"])
+    ]
+)
+data class MilkCustomerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val customerName: String,
+    val customerPhone: String = "",
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRatePaise: Long = 7000L,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "milk_sale_entries",
+    indices = [
+        Index(value = ["customerId", "year", "month", "day"], unique = true),
+        Index(value = ["dateMillis"]),
+        Index(value = ["year", "month"])
+    ]
+)
+data class MilkSaleEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val customerId: Long,
+    val customerName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val status: String = MilkSaleStatus.DELIVERED.id,
+    val quantity: Double = 0.0,
+    val ratePaise: Long = 0L,
+    val totalAmountPaise: Long = 0L,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -185,6 +232,66 @@ fun NextDayPlanItem.toEntity(): NextDayPlanEntity = NextDayPlanEntity(
     isPurchased = isPurchased,
     needsPaymentUpdate = needsPaymentUpdate,
     linkedTransactionId = linkedTransactionId,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkCustomerEntity.toDomain(): MilkCustomer = MilkCustomer(
+    id = id,
+    customerName = customerName,
+    customerPhone = customerPhone,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    defaultQuantity = defaultQuantity,
+    defaultRatePaise = defaultRatePaise,
+    isActive = isActive,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkCustomer.toEntity(): MilkCustomerEntity = MilkCustomerEntity(
+    id = id,
+    customerName = customerName,
+    customerPhone = customerPhone,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    defaultQuantity = defaultQuantity,
+    defaultRatePaise = defaultRatePaise,
+    isActive = isActive,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkSaleEntryEntity.toDomain(): MilkSaleEntry = MilkSaleEntry(
+    id = id,
+    customerId = customerId,
+    customerName = customerName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    status = MilkSaleStatus.fromId(status),
+    quantity = quantity,
+    ratePaise = ratePaise,
+    totalAmountPaise = totalAmountPaise,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkSaleEntry.toEntity(): MilkSaleEntryEntity = MilkSaleEntryEntity(
+    id = id,
+    customerId = customerId,
+    customerName = customerName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    status = status.id,
+    quantity = quantity,
+    ratePaise = ratePaise,
+    totalAmountPaise = totalAmountPaise,
     note = note,
     createdAtMillis = createdAtMillis
 )

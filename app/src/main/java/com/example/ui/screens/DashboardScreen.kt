@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Search
@@ -72,9 +73,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.DailyMilkCustomerRow
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
+import com.example.model.MilkCustomer
+import com.example.model.MilkDailyFilter
 import com.example.model.NextDayPlanItem
 import com.example.model.PeriodMode
 import com.example.model.TransactionType
@@ -83,6 +87,7 @@ import com.example.ui.components.DateWiseFilterBar
 import com.example.ui.components.PeriodControlHeader
 import com.example.ui.theme.LocalFinancialColors
 import com.example.util.IndianFormatUtils
+import com.example.util.YmdDate
 
 @Composable
 fun DashboardScreen(
@@ -104,6 +109,19 @@ fun DashboardScreen(
     onEditPlanItem: (NextDayPlanItem) -> Unit,
     onMarkBoughtOrUpdatePayment: (NextDayPlanItem) -> Unit,
     onSharePlanList: () -> Unit,
+    onStepMilkDate: (Int) -> Unit,
+    onSelectMilkDate: (YmdDate) -> Unit,
+    onJumpMilkToday: () -> Unit,
+    onMilkFilterChange: (MilkDailyFilter) -> Unit,
+    onMilkSearchQueryChange: (String) -> Unit,
+    onAddMilkCustomerClick: () -> Unit,
+    onEditMilkCustomerClick: (MilkCustomer) -> Unit,
+    onMarkMilkSame: (MilkCustomer) -> Unit,
+    onMarkMilkAbsent: (MilkCustomer) -> Unit,
+    onEditDailyMilkSale: (DailyMilkCustomerRow) -> Unit,
+    onOpenMilkCustomerBill: (MilkCustomer) -> Unit,
+    onMarkAllMilkPendingSame: () -> Unit,
+    onShareDailyMilkRegister: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
@@ -139,21 +157,45 @@ fun DashboardScreen(
     Column(modifier = modifier.fillMaxSize()) {
         HomeSubTabToggleBar(
             selectedSubTab = uiState.homeSubTab,
+            pendingMilkCount = uiState.milkDayPendingCount,
             pendingPlanCount = uiState.pendingToBuyCount + uiState.pendingPaymentUpdateCount,
             hasPaymentPending = uiState.pendingPaymentUpdateCount > 0,
             onSelect = onSelectHomeSubTab
         )
 
-        if (uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN) {
-            NextDayPlanView(
-                uiState = uiState,
-                onAddPlanClick = onAddPlanClick,
-                onEditPlanItem = onEditPlanItem,
-                onMarkBoughtOrUpdatePayment = onMarkBoughtOrUpdatePayment,
-                onSharePlanList = onSharePlanList,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
+        when (uiState.homeSubTab) {
+            HomeSubTab.MILK_SALES -> {
+                MilkSalesView(
+                    uiState = uiState,
+                    onStepDate = onStepMilkDate,
+                    onSelectDate = onSelectMilkDate,
+                    onJumpToToday = onJumpMilkToday,
+                    onFilterChange = onMilkFilterChange,
+                    onSearchQueryChange = onMilkSearchQueryChange,
+                    onAddCustomerClick = onAddMilkCustomerClick,
+                    onEditCustomerClick = onEditMilkCustomerClick,
+                    onMarkSame = onMarkMilkSame,
+                    onMarkAbsent = onMarkMilkAbsent,
+                    onEditDailySale = onEditDailyMilkSale,
+                    onOpenCustomerBill = onOpenMilkCustomerBill,
+                    onMarkAllPendingSame = onMarkAllMilkPendingSame,
+                    onShareDailyRegister = onShareDailyMilkRegister,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            HomeSubTab.NEXT_DAY_PLAN -> {
+                NextDayPlanView(
+                    uiState = uiState,
+                    onAddPlanClick = onAddPlanClick,
+                    onEditPlanItem = onEditPlanItem,
+                    onMarkBoughtOrUpdatePayment = onMarkBoughtOrUpdatePayment,
+                    onSharePlanList = onSharePlanList,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            HomeSubTab.HISAB -> {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -454,6 +496,7 @@ fun DashboardScreen(
             }
         }
             }
+            }
         }
     }
 }
@@ -461,6 +504,7 @@ fun DashboardScreen(
 @Composable
 private fun HomeSubTabToggleBar(
     selectedSubTab: HomeSubTab,
+    pendingMilkCount: Int,
     pendingPlanCount: Int,
     hasPaymentPending: Boolean,
     onSelect: (HomeSubTab) -> Unit
@@ -478,7 +522,7 @@ private fun HomeSubTabToggleBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             HomeSubTabChip(
                 label = "Hisab",
@@ -491,7 +535,17 @@ private fun HomeSubTabToggleBar(
                 modifier = Modifier.weight(1f)
             )
             HomeSubTabChip(
-                label = "Kal Ka Plan",
+                label = "Doodh",
+                icon = Icons.Rounded.LocalDrink,
+                selected = selectedSubTab == HomeSubTab.MILK_SALES,
+                badgeCount = pendingMilkCount,
+                badgeWarning = false,
+                onClick = { onSelect(HomeSubTab.MILK_SALES) },
+                testTag = "subtab_milk_sales",
+                modifier = Modifier.weight(1f)
+            )
+            HomeSubTabChip(
+                label = "Kal Plan",
                 icon = Icons.Rounded.ShoppingBag,
                 selected = selectedSubTab == HomeSubTab.NEXT_DAY_PLAN,
                 badgeCount = pendingPlanCount,
@@ -530,7 +584,7 @@ private fun HomeSubTabChip(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 10.dp),
+                .padding(vertical = 9.dp, horizontal = 6.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -538,18 +592,20 @@ private fun HomeSubTabChip(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (badgeCount > 0) {
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 val badgeBg = when {
                     badgeWarning -> financialColors.warning
                     selected -> Color.White.copy(alpha = 0.22f)
@@ -569,7 +625,7 @@ private fun HomeSubTabChip(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = badgeText,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                     )
                 }
             }

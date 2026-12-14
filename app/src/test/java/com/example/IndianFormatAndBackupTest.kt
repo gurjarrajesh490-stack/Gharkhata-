@@ -6,6 +6,9 @@ import com.example.model.DateFilterPreset
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.MilkCustomer
+import com.example.model.MilkSaleEntry
+import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
@@ -14,6 +17,7 @@ import com.example.model.UdharType
 import com.example.ui.FinanceViewModel
 import com.example.util.IndianFormatUtils
 import com.example.util.WhatsAppHelper
+import com.example.util.YmdDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -203,5 +207,82 @@ class IndianFormatAndBackupTest {
         assertTrue(csv.contains("\"Saman, delivery\""))
         assertTrue(csv.contains("Ramesh Ji"))
         assertTrue(csv.contains("₹1,25,000"))
+    }
+
+    @Test
+    fun milkSalesHelpersAndBackup_roundTripCleanly() {
+        assertEquals("2 kg", IndianFormatUtils.formatQty(2.0, "kg"))
+        assertEquals("1.5 kg", IndianFormatUtils.formatQty(1.5, "kg"))
+        assertEquals("0.75 kg", IndianFormatUtils.formatQty(0.75, "kg"))
+        assertEquals(10_500L, IndianFormatUtils.computeSaleAmountPaise(1.5, 7_000L))
+        assertEquals(YmdDate(2027, 1, 1), IndianFormatUtils.stepYmd(YmdDate(2026, 12, 31), 1))
+        assertEquals(YmdDate(2026, 12, 31), IndianFormatUtils.stepYmd(YmdDate(2027, 1, 1), -1))
+
+        val manager = BackupExportManager()
+        val customers = listOf(
+            MilkCustomer(
+                id = 11L,
+                customerName = "Ramesh Ji",
+                customerPhone = "9876543210",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                defaultQuantity = 2.5,
+                defaultRatePaise = 7_000L
+            )
+        )
+        val sales = listOf(
+            MilkSaleEntry(
+                id = 1L,
+                customerId = 11L,
+                customerName = "Ramesh Ji",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                status = MilkSaleStatus.DELIVERED,
+                quantity = 2.5,
+                ratePaise = 7_000L,
+                totalAmountPaise = 17_500L,
+                note = "Subah + Shaam"
+            ),
+            MilkSaleEntry(
+                id = 2L,
+                customerId = 11L,
+                customerName = "Ramesh Ji",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 15,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 15),
+                status = MilkSaleStatus.ABSENT,
+                quantity = 0.0,
+                ratePaise = 7_000L,
+                totalAmountPaise = 0L,
+                note = "Gaon gaye"
+            )
+        )
+
+        val json = manager.exportToJson(
+            transactions = emptyList(),
+            budgets = emptyList(),
+            milkCustomers = customers,
+            milkSaleEntries = sales
+        )
+        val restored = manager.parseFromJson(json).getOrThrow()
+
+        assertEquals(1, restored.milkCustomers.size)
+        assertEquals("Ramesh Ji", restored.milkCustomers[0].customerName)
+        assertEquals("Buffalo Milk", restored.milkCustomers[0].itemName)
+        assertEquals(2.5, restored.milkCustomers[0].defaultQuantity, 0.001)
+        assertEquals(7_000L, restored.milkCustomers[0].defaultRatePaise)
+
+        assertEquals(2, restored.milkSaleEntries.size)
+        assertEquals(MilkSaleStatus.DELIVERED, restored.milkSaleEntries[0].status)
+        assertEquals(17_500L, restored.milkSaleEntries[0].totalAmountPaise)
+        assertEquals(MilkSaleStatus.ABSENT, restored.milkSaleEntries[1].status)
+        assertEquals(0L, restored.milkSaleEntries[1].totalAmountPaise)
     }
 }

@@ -12,11 +12,17 @@ import com.example.model.BudgetAlertLevel
 import com.example.model.CategoryBudget
 import com.example.model.CategoryBudgetStatus
 import com.example.model.CategorySpendingSummary
+import com.example.model.CustomerMonthlyMilkSummary
 import com.example.model.CustomerUdharSummary
+import com.example.model.DailyMilkCustomerRow
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
 import com.example.model.HouseholdCategory
+import com.example.model.MilkCustomer
+import com.example.model.MilkDailyFilter
+import com.example.model.MilkSaleEntry
+import com.example.model.MilkSaleStatus
 import com.example.model.MonthlyComparisonPoint
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
@@ -28,6 +34,7 @@ import com.example.model.UdharFilter
 import com.example.model.UdharType
 import com.example.util.IndianFormatUtils
 import com.example.util.PaymentNotificationHelper
+import com.example.util.YmdDate
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -84,9 +91,25 @@ data class FinanceUiState(
     val nextDayPlans: List<NextDayPlanItem> = emptyList(),
     val pendingToBuyCount: Int = 0,
     val pendingPaymentUpdateCount: Int = 0,
+    val milkSelectedDate: YmdDate = IndianFormatUtils.todayYmd(),
+    val milkFilter: MilkDailyFilter = MilkDailyFilter.ALL,
+    val milkSearchQuery: String = "",
+    val milkCustomers: List<MilkCustomer> = emptyList(),
+    val allMilkSaleEntries: List<MilkSaleEntry> = emptyList(),
+    val allDailyMilkRows: List<DailyMilkCustomerRow> = emptyList(),
+    val dailyMilkRows: List<DailyMilkCustomerRow> = emptyList(),
+    val milkDayTotalQty: Double = 0.0,
+    val milkDayTotalAmountPaise: Long = 0L,
+    val milkDayDeliveredCount: Int = 0,
+    val milkDayAbsentCount: Int = 0,
+    val milkDayPendingCount: Int = 0,
+    val milkMonthTotalQty: Double = 0.0,
+    val milkMonthTotalAmountPaise: Long = 0L,
     val totalAllTimeTransactions: Int = 0,
     val totalAllTimeUdharEntries: Int = 0,
     val totalAllTimePlans: Int = 0,
+    val totalAllTimeMilkCustomers: Int = 0,
+    val totalAllTimeMilkSales: Int = 0,
     val totalConfiguredBudgets: Int = 0,
     val pendingRestoreData: ParsedBackupData? = null
 )
@@ -103,6 +126,9 @@ private data class FilterState(
     val udharFilter: UdharFilter = UdharFilter.ALL,
     val udharSearchQuery: String = "",
     val udharDateFilter: DateFilterRange? = null,
+    val milkSelectedDate: YmdDate = IndianFormatUtils.todayYmd(),
+    val milkFilter: MilkDailyFilter = MilkDailyFilter.ALL,
+    val milkSearchQuery: String = "",
     val pendingRestoreData: ParsedBackupData? = null
 )
 
@@ -110,7 +136,9 @@ private data class RepositorySnapshot(
     val transactions: List<FamilyTransaction>,
     val budgets: List<CategoryBudget>,
     val udharEntries: List<UdharEntry>,
-    val plans: List<NextDayPlanItem>
+    val plans: List<NextDayPlanItem>,
+    val milkCustomers: List<MilkCustomer>,
+    val milkSaleEntries: List<MilkSaleEntry>
 )
 
 class FinanceViewModel(application: Application) : AndroidViewModel(application) {
@@ -123,13 +151,21 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    private val milkFlow = combine(
+        repository.allMilkCustomers,
+        repository.allMilkSaleEntries
+    ) { customers, sales ->
+        customers to sales
+    }
+
     private val repoFlow = combine(
         repository.allTransactions,
         repository.allBudgets,
         repository.allUdharEntries,
-        repository.allNextDayPlans
-    ) { transactions, budgets, udhar, plans ->
-        RepositorySnapshot(transactions, budgets, udhar, plans)
+        repository.allNextDayPlans,
+        milkFlow
+    ) { transactions, budgets, udhar, plans, (milkCustomers, milkSales) ->
+        RepositorySnapshot(transactions, budgets, udhar, plans, milkCustomers, milkSales)
     }
 
     val uiState: StateFlow<FinanceUiState> = combine(
@@ -142,6 +178,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             allBudgets = snapshot.budgets,
             allUdharEntries = snapshot.udharEntries,
             allPlans = snapshot.plans,
+            allMilkCustomers = snapshot.milkCustomers,
+            allMilkSales = snapshot.milkSaleEntries,
             themePref = themePref,
             filter = filter
         )
@@ -229,6 +267,28 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setUdharDateFilter(range: DateFilterRange?) {
         filterState.update { it.copy(udharDateFilter = range) }
+    }
+
+    fun setMilkSelectedDate(date: YmdDate) {
+        filterState.update { it.copy(milkSelectedDate = date) }
+    }
+
+    fun stepMilkSelectedDate(deltaDays: Int) {
+        filterState.update { current ->
+            current.copy(milkSelectedDate = IndianFormatUtils.stepYmd(current.milkSelectedDate, deltaDays))
+        }
+    }
+
+    fun jumpMilkDateToToday() {
+        filterState.update { it.copy(milkSelectedDate = IndianFormatUtils.todayYmd()) }
+    }
+
+    fun setMilkFilter(filter: MilkDailyFilter) {
+        filterState.update { it.copy(milkFilter = filter) }
+    }
+
+    fun setMilkSearchQuery(query: String) {
+        filterState.update { it.copy(milkSearchQuery = query) }
     }
 
     fun setThemePreference(preference: ThemePreference) {
@@ -587,6 +647,255 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }.trimEnd()
     }
 
+    fun saveMilkCustomer(
+        existingId: Long,
+        customerName: String,
+        customerPhone: String,
+        itemName: String,
+        unitLabel: String,
+        defaultQuantity: Double,
+        defaultRatePaise: Long
+    ) {
+        val cleanName = customerName.trim()
+        if (cleanName.isEmpty()) return
+        val cleanItem = itemName.trim().ifBlank { "Buffalo Milk" }
+        val cleanUnit = unitLabel.trim().ifBlank { "kg" }
+        val safeQty = defaultQuantity.coerceAtLeast(0.05)
+        val safeRate = defaultRatePaise.coerceAtLeast(0L)
+        viewModelScope.launch {
+            repository.saveMilkCustomer(
+                MilkCustomer(
+                    id = existingId,
+                    customerName = cleanName,
+                    customerPhone = customerPhone.trim(),
+                    itemName = cleanItem,
+                    unitLabel = cleanUnit,
+                    defaultQuantity = safeQty,
+                    defaultRatePaise = safeRate,
+                    isActive = true
+                )
+            )
+            _events.emit(
+                if (existingId == 0L) "$cleanName added (${IndianFormatUtils.formatQty(safeQty, cleanUnit)} @ ${IndianFormatUtils.formatInr(safeRate)}/$cleanUnit)"
+                else "$cleanName updated"
+            )
+        }
+    }
+
+    fun deleteMilkCustomer(customerId: Long) {
+        viewModelScope.launch {
+            repository.deleteMilkCustomer(customerId)
+            _events.emit("Customer deleted")
+        }
+    }
+
+    fun markMilkCustomerSame(customer: MilkCustomer) {
+        val date = filterState.value.milkSelectedDate
+        viewModelScope.launch {
+            repository.upsertMilkSaleEntry(
+                customer = customer,
+                year = date.year,
+                month = date.month,
+                day = date.day,
+                status = MilkSaleStatus.DELIVERED,
+                quantity = customer.defaultQuantity,
+                ratePaise = customer.defaultRatePaise,
+                note = ""
+            )
+            val totalPaise = IndianFormatUtils.computeSaleAmountPaise(customer.defaultQuantity, customer.defaultRatePaise)
+            _events.emit(
+                "${customer.customerName}: Same ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) saved"
+            )
+        }
+    }
+
+    fun markMilkCustomerAbsent(customer: MilkCustomer) {
+        val date = filterState.value.milkSelectedDate
+        viewModelScope.launch {
+            repository.upsertMilkSaleEntry(
+                customer = customer,
+                year = date.year,
+                month = date.month,
+                day = date.day,
+                status = MilkSaleStatus.ABSENT,
+                quantity = 0.0,
+                ratePaise = customer.defaultRatePaise,
+                note = ""
+            )
+            _events.emit("${customer.customerName}: Absent saved")
+        }
+    }
+
+    fun saveCustomMilkSale(
+        customer: MilkCustomer,
+        year: Int,
+        month: Int,
+        day: Int,
+        status: MilkSaleStatus,
+        quantity: Double,
+        ratePaise: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            repository.upsertMilkSaleEntry(
+                customer = customer,
+                year = year,
+                month = month,
+                day = day,
+                status = status,
+                quantity = quantity,
+                ratePaise = ratePaise,
+                note = note
+            )
+            if (status == MilkSaleStatus.ABSENT) {
+                _events.emit("${customer.customerName}: Absent saved")
+            } else {
+                val totalPaise = IndianFormatUtils.computeSaleAmountPaise(quantity, ratePaise)
+                _events.emit(
+                    "${customer.customerName}: ${IndianFormatUtils.formatQty(quantity, customer.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) saved"
+                )
+            }
+        }
+    }
+
+    fun clearMilkSaleEntry(entryId: Long) {
+        viewModelScope.launch {
+            repository.deleteMilkSaleEntry(entryId)
+            _events.emit("Entry reset to pending")
+        }
+    }
+
+    fun markAllPendingMilkCustomersSame() {
+        val state = uiState.value
+        val date = state.milkSelectedDate
+        viewModelScope.launch {
+            val count = repository.markAllPendingCustomersSameForDate(
+                customers = state.milkCustomers,
+                year = date.year,
+                month = date.month,
+                day = date.day
+            )
+            if (count > 0) {
+                _events.emit("$count customers ka regular doodh same save ho gaya")
+            } else {
+                _events.emit("Sabhi customers ki entry pehle se save hai")
+            }
+        }
+    }
+
+    fun recordMilkBillToKamai(summary: CustomerMonthlyMilkSummary, paymentMode: PaymentMode = PaymentMode.CASH) {
+        if (summary.totalAmountPaise <= 0L) return
+        val today = IndianFormatUtils.todayYmd()
+        val monthLabel = IndianFormatUtils.formatShortMonthYear(summary.year, summary.month)
+        val qtyStr = IndianFormatUtils.formatQty(summary.totalQuantity, summary.customer.unitLabel)
+        saveTransaction(
+            existingId = 0L,
+            type = TransactionType.INCOME,
+            amountPaise = summary.totalAmountPaise,
+            category = HouseholdCategory.BUSINESS,
+            paymentMode = paymentMode,
+            year = today.year,
+            month = today.month,
+            day = today.day,
+            note = "${summary.customer.itemName} Bill ($monthLabel · $qtyStr)",
+            customerName = summary.customer.customerName
+        )
+    }
+
+    fun recordMilkBillToUdhar(summary: CustomerMonthlyMilkSummary) {
+        if (summary.totalAmountPaise <= 0L) return
+        val today = IndianFormatUtils.todayYmd()
+        val monthLabel = IndianFormatUtils.formatShortMonthYear(summary.year, summary.month)
+        val qtyStr = IndianFormatUtils.formatQty(summary.totalQuantity, summary.customer.unitLabel)
+        saveUdharEntry(
+            existingId = 0L,
+            customerName = summary.customer.customerName,
+            customerPhone = summary.customer.customerPhone,
+            type = UdharType.GAVE,
+            amountPaise = summary.totalAmountPaise,
+            year = today.year,
+            month = today.month,
+            day = today.day,
+            note = "${summary.customer.itemName} Bill ($monthLabel · $qtyStr)"
+        )
+    }
+
+    fun buildCustomerMonthlyMilkSummary(
+        customer: MilkCustomer,
+        year: Int,
+        month: Int
+    ): CustomerMonthlyMilkSummary {
+        val monthEntries = uiState.value.allMilkSaleEntries
+            .filter { it.customerId == customer.id && it.year == year && it.month == month }
+            .sortedBy { it.day }
+        val present = monthEntries.filter { it.status == MilkSaleStatus.DELIVERED }
+        val absent = monthEntries.filter { it.status == MilkSaleStatus.ABSENT }
+        return CustomerMonthlyMilkSummary(
+            customer = customer,
+            year = year,
+            month = month,
+            entries = monthEntries,
+            presentDays = present.size,
+            absentDays = absent.size,
+            totalQuantity = present.sumOf { it.quantity },
+            totalAmountPaise = present.sumOf { it.totalAmountPaise }
+        )
+    }
+
+    fun buildCustomerMonthlyMilkBillText(summary: CustomerMonthlyMilkSummary): String {
+        val monthLabel = IndianFormatUtils.formatMonthYear(summary.year, summary.month)
+        val unit = summary.customer.unitLabel
+        return buildString {
+            appendLine("Namaste ${summary.customer.customerName} ji,")
+            appendLine("GharKhata — ${summary.customer.itemName} Bill ($monthLabel)")
+            appendLine("-----------------------------")
+            appendLine("Present Days: ${summary.presentDays} | Absent: ${summary.absentDays}")
+            appendLine("Total Qty: ${IndianFormatUtils.formatQty(summary.totalQuantity, unit)}")
+            appendLine("Total Bill: ${IndianFormatUtils.formatInr(summary.totalAmountPaise)}")
+            if (summary.entries.isNotEmpty()) {
+                appendLine("-----------------------------")
+                summary.entries.forEach { entry ->
+                    val d = IndianFormatUtils.formatShortDate(entry.year, entry.month, entry.day)
+                    if (entry.status == MilkSaleStatus.ABSENT) {
+                        appendLine("• $d: Absent (0 $unit)")
+                    } else {
+                        val qtyStr = IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)
+                        val rateStr = IndianFormatUtils.formatInr(entry.ratePaise)
+                        val amtStr = IndianFormatUtils.formatInr(entry.totalAmountPaise)
+                        appendLine("• $d: $qtyStr × $rateStr = $amtStr")
+                    }
+                }
+            }
+            appendLine("-----------------------------")
+            append("Dhanyawad!")
+        }.trimEnd()
+    }
+
+    fun buildDailyMilkRegisterShareText(): String {
+        val state = uiState.value
+        val d = state.milkSelectedDate
+        val dateStr = IndianFormatUtils.formatFullDate(d.year, d.month, d.day)
+        return buildString {
+            appendLine("GharKhata — Daily Doodh / Item Sales ($dateStr)")
+            appendLine("-----------------------------")
+            appendLine("Delivered: ${state.milkDayDeliveredCount} | Absent: ${state.milkDayAbsentCount} | Pending: ${state.milkDayPendingCount}")
+            appendLine("Total Qty: ${IndianFormatUtils.formatQty(state.milkDayTotalQty, "kg")}")
+            appendLine("Total Sales: ${IndianFormatUtils.formatInr(state.milkDayTotalAmountPaise)}")
+            if (state.allDailyMilkRows.isNotEmpty()) {
+                appendLine("-----------------------------")
+                state.allDailyMilkRows.forEachIndexed { idx, row ->
+                    val entry = row.entryForDate
+                    val statusLine = when {
+                        entry == null -> "Pending (Regular ${IndianFormatUtils.formatQty(row.customer.defaultQuantity, row.customer.unitLabel)})"
+                        entry.status == MilkSaleStatus.ABSENT -> "Absent"
+                        else -> "${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)} = ${IndianFormatUtils.formatInr(entry.totalAmountPaise)}"
+                    }
+                    appendLine("${idx + 1}. ${row.customer.customerName} (${row.customer.itemName}): $statusLine")
+                }
+            }
+        }.trimEnd()
+    }
+
     suspend fun generateJsonBackup(): String = repository.exportJsonBackup()
 
     suspend fun generateCsvExport(): String = repository.exportCsv()
@@ -594,7 +903,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun stageJsonRestore(rawJson: String) {
         val parsed = repository.parseJsonBackup(rawJson)
         parsed.onSuccess { data ->
-            if (data.transactions.isEmpty() && data.budgets.isEmpty() && data.udharEntries.isEmpty() && data.nextDayPlans.isEmpty()) {
+            if (data.transactions.isEmpty() &&
+                data.budgets.isEmpty() &&
+                data.udharEntries.isEmpty() &&
+                data.nextDayPlans.isEmpty() &&
+                data.milkCustomers.isEmpty() &&
+                data.milkSaleEntries.isEmpty()
+            ) {
                 _events.tryEmit("No valid records found in backup file.")
             } else {
                 filterState.update { it.copy(pendingRestoreData = data) }
@@ -611,7 +926,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             repository.applyRestoredBackup(pending, replaceExisting = replaceExisting)
             val modeText = if (replaceExisting) "Restored" else "Merged"
             _events.emit(
-                "$modeText ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar & ${pending.nextDayPlans.size} plans"
+                "$modeText ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar, ${pending.nextDayPlans.size} plans & ${pending.milkCustomers.size} milk customers"
             )
         }
     }
@@ -636,6 +951,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         allBudgets: List<CategoryBudget>,
         allUdharEntries: List<UdharEntry>,
         allPlans: List<NextDayPlanItem>,
+        allMilkCustomers: List<MilkCustomer>,
+        allMilkSales: List<MilkSaleEntry>,
         themePref: ThemePreference,
         filter: FilterState
     ): FinanceUiState {
@@ -812,9 +1129,66 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 knownCustomers.putIfAbsent(name.lowercase(), name)
             }
         }
+        allMilkCustomers.forEach { c ->
+            val name = c.customerName.trim()
+            if (name.isNotEmpty()) {
+                knownCustomers.putIfAbsent(name.lowercase(), name)
+            }
+        }
 
         val pendingToBuy = allPlans.count { !it.isPurchased }
         val pendingPaymentUpdates = allPlans.count { it.isPurchased && it.needsPaymentUpdate }
+
+        val milkDate = filter.milkSelectedDate
+        val entriesForMilkDate = allMilkSales
+            .filter { it.year == milkDate.year && it.month == milkDate.month && it.day == milkDate.day }
+            .associateBy { it.customerId }
+        val entriesForMilkMonthByCustomer = allMilkSales
+            .filter { it.year == milkDate.year && it.month == milkDate.month }
+            .groupBy { it.customerId }
+
+        val activeMilkCustomers = allMilkCustomers.filter { it.isActive }
+        val allDailyMilkRows = activeMilkCustomers.map { customer ->
+            val entry = entriesForMilkDate[customer.id]
+            val isSame = entry != null &&
+                entry.status == MilkSaleStatus.DELIVERED &&
+                abs(entry.quantity - customer.defaultQuantity) < 0.001 &&
+                entry.ratePaise == customer.defaultRatePaise
+            val monthEntries = entriesForMilkMonthByCustomer[customer.id].orEmpty()
+            val monthPresent = monthEntries.filter { it.status == MilkSaleStatus.DELIVERED }
+            val monthAbsent = monthEntries.filter { it.status == MilkSaleStatus.ABSENT }
+            DailyMilkCustomerRow(
+                customer = customer,
+                entryForDate = entry,
+                isSameAsDefault = isSame,
+                monthTotalQty = monthPresent.sumOf { it.quantity },
+                monthTotalAmountPaise = monthPresent.sumOf { it.totalAmountPaise },
+                monthPresentDays = monthPresent.size,
+                monthAbsentDays = monthAbsent.size
+            )
+        }
+
+        val milkQuery = filter.milkSearchQuery.trim()
+        val filteredDailyMilkRows = allDailyMilkRows.filter { row ->
+            val matchesFilter = when (filter.milkFilter) {
+                MilkDailyFilter.ALL -> true
+                MilkDailyFilter.PENDING -> row.entryForDate == null
+                MilkDailyFilter.DELIVERED -> row.entryForDate?.status == MilkSaleStatus.DELIVERED
+                MilkDailyFilter.ABSENT -> row.entryForDate?.status == MilkSaleStatus.ABSENT
+            }
+            val matchesQuery = milkQuery.isEmpty() ||
+                row.customer.customerName.contains(milkQuery, ignoreCase = true) ||
+                row.customer.itemName.contains(milkQuery, ignoreCase = true) ||
+                row.customer.customerPhone.contains(milkQuery, ignoreCase = true)
+            matchesFilter && matchesQuery
+        }
+
+        val deliveredToday = allDailyMilkRows.mapNotNull { it.entryForDate }.filter { it.status == MilkSaleStatus.DELIVERED }
+        val absentToday = allDailyMilkRows.mapNotNull { it.entryForDate }.filter { it.status == MilkSaleStatus.ABSENT }
+        val pendingTodayCount = allDailyMilkRows.count { it.entryForDate == null }
+        val monthDeliveredEntries = allMilkSales.filter {
+            it.year == milkDate.year && it.month == milkDate.month && it.status == MilkSaleStatus.DELIVERED
+        }
 
         return FinanceUiState(
             selectedTab = filter.selectedTab,
@@ -849,13 +1223,29 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             totalUdharToReceivePaise = totalToReceive,
             totalUdharToGivePaise = totalToGive,
             netUdharBalancePaise = totalToReceive - totalToGive,
-            knownCustomerNames = knownCustomers.values.take(12),
+            knownCustomerNames = knownCustomers.values.take(15),
             nextDayPlans = allPlans,
             pendingToBuyCount = pendingToBuy,
             pendingPaymentUpdateCount = pendingPaymentUpdates,
+            milkSelectedDate = milkDate,
+            milkFilter = filter.milkFilter,
+            milkSearchQuery = filter.milkSearchQuery,
+            milkCustomers = activeMilkCustomers,
+            allMilkSaleEntries = allMilkSales,
+            allDailyMilkRows = allDailyMilkRows,
+            dailyMilkRows = filteredDailyMilkRows,
+            milkDayTotalQty = deliveredToday.sumOf { it.quantity },
+            milkDayTotalAmountPaise = deliveredToday.sumOf { it.totalAmountPaise },
+            milkDayDeliveredCount = deliveredToday.size,
+            milkDayAbsentCount = absentToday.size,
+            milkDayPendingCount = pendingTodayCount,
+            milkMonthTotalQty = monthDeliveredEntries.sumOf { it.quantity },
+            milkMonthTotalAmountPaise = monthDeliveredEntries.sumOf { it.totalAmountPaise },
             totalAllTimeTransactions = allTransactions.size,
             totalAllTimeUdharEntries = allUdharEntries.size,
             totalAllTimePlans = allPlans.size,
+            totalAllTimeMilkCustomers = allMilkCustomers.size,
+            totalAllTimeMilkSales = allMilkSales.size,
             totalConfiguredBudgets = allBudgets.size,
             pendingRestoreData = filter.pendingRestoreData
         )

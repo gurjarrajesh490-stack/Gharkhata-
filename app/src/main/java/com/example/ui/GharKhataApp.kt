@@ -68,15 +68,20 @@ import com.example.R
 import com.example.model.AppTab
 import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
+import com.example.model.MilkCustomer
+import com.example.model.MilkSaleEntry
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
 import com.example.model.UdharEntry
 import com.example.model.UdharType
+import com.example.ui.components.AddEditMilkCustomerSheet
 import com.example.ui.components.AddEditNextDayPlanSheet
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.AddEditUdharSheet
 import com.example.ui.components.ConfirmPurchasePaymentSheet
+import com.example.ui.components.CustomerMonthlyMilkBillSheet
+import com.example.ui.components.EditDailyMilkSaleSheet
 import com.example.ui.components.ShareKharchaSelectorSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
@@ -87,6 +92,7 @@ import com.example.ui.theme.GharKhataTheme
 import com.example.util.IndianFormatUtils
 import com.example.util.PaymentNotificationHelper
 import com.example.util.WhatsAppHelper
+import com.example.util.YmdDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -169,6 +175,11 @@ fun GharKhataApp(
     var paymentSheetPlanItem by remember { mutableStateOf<NextDayPlanItem?>(null) }
     var pendingNotificationPayment by remember { mutableStateOf<PendingNotificationPayment?>(null) }
     var showShareKharchaSheet by remember { mutableStateOf(false) }
+
+    var showMilkCustomerSheet by remember { mutableStateOf(false) }
+    var editingMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
+    var editingDailyMilkTarget by remember { mutableStateOf<Triple<MilkCustomer, YmdDate, MilkSaleEntry?>?>(null) }
+    var billMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -291,15 +302,21 @@ fun GharKhataApp(
     GharKhataTheme(themePreference = uiState.themePreference) {
         val totalBudgetAlerts = uiState.budgetExceededCount + uiState.budgetWarningCount
         val isUdharTab = uiState.selectedTab == AppTab.UDHAR
+        val isMilkMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.MILK_SALES
         val isPlanMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN
 
         val fabLabelRes = when {
+            isMilkMode -> R.string.action_add_milk_customer
             isPlanMode -> R.string.action_add_plan
             isUdharTab -> R.string.action_add_udhar
             else -> R.string.action_add_entry
         }
         val onFabClick: () -> Unit = {
             when {
+                isMilkMode -> {
+                    editingMilkCustomer = null
+                    showMilkCustomerSheet = true
+                }
                 isPlanMode -> {
                     editingPlanItem = null
                     showPlanSheet = true
@@ -378,6 +395,39 @@ fun GharKhataApp(
                                     context = context,
                                     subject = "GharKhata — Kal Kya Lana Hai",
                                     body = viewModel.buildNextDayPlanShareText()
+                                )
+                            },
+                            onStepMilkDate = viewModel::stepMilkSelectedDate,
+                            onSelectMilkDate = viewModel::setMilkSelectedDate,
+                            onJumpMilkToday = viewModel::jumpMilkDateToToday,
+                            onMilkFilterChange = viewModel::setMilkFilter,
+                            onMilkSearchQueryChange = viewModel::setMilkSearchQuery,
+                            onAddMilkCustomerClick = {
+                                editingMilkCustomer = null
+                                showMilkCustomerSheet = true
+                            },
+                            onEditMilkCustomerClick = { customer ->
+                                editingMilkCustomer = customer
+                                showMilkCustomerSheet = true
+                            },
+                            onMarkMilkSame = viewModel::markMilkCustomerSame,
+                            onMarkMilkAbsent = viewModel::markMilkCustomerAbsent,
+                            onEditDailyMilkSale = { row ->
+                                editingDailyMilkTarget = Triple(
+                                    row.customer,
+                                    uiState.milkSelectedDate,
+                                    row.entryForDate
+                                )
+                            },
+                            onOpenMilkCustomerBill = { customer ->
+                                billMilkCustomer = customer
+                            },
+                            onMarkAllMilkPendingSame = viewModel::markAllPendingMilkCustomersSame,
+                            onShareDailyMilkRegister = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata — Daily Doodh Sales",
+                                    body = viewModel.buildDailyMilkRegisterShareText()
                                 )
                             },
                             modifier = constrainedModifier
@@ -786,6 +836,101 @@ fun GharKhataApp(
                         context = context,
                         subject = "GharKhata Kharcha Summary",
                         body = viewModel.buildPeriodKharchaShareText()
+                    )
+                }
+            )
+        }
+
+        if (showMilkCustomerSheet) {
+            AddEditMilkCustomerSheet(
+                editingCustomer = editingMilkCustomer,
+                knownCustomerNames = uiState.knownCustomerNames,
+                onDismiss = {
+                    showMilkCustomerSheet = false
+                    editingMilkCustomer = null
+                },
+                onSave = { existingId, name, phone, itemName, unitLabel, defaultQty, defaultRatePaise ->
+                    viewModel.saveMilkCustomer(
+                        existingId = existingId,
+                        customerName = name,
+                        customerPhone = phone,
+                        itemName = itemName,
+                        unitLabel = unitLabel,
+                        defaultQuantity = defaultQty,
+                        defaultRatePaise = defaultRatePaise
+                    )
+                    showMilkCustomerSheet = false
+                    editingMilkCustomer = null
+                },
+                onDelete = { customerId ->
+                    viewModel.deleteMilkCustomer(customerId)
+                    showMilkCustomerSheet = false
+                    editingMilkCustomer = null
+                }
+            )
+        }
+
+        editingDailyMilkTarget?.let { (customer, date, existingEntry) ->
+            EditDailyMilkSaleSheet(
+                customer = customer,
+                date = date,
+                existingEntry = existingEntry,
+                onDismiss = { editingDailyMilkTarget = null },
+                onSave = { status, qty, ratePaise, note ->
+                    viewModel.saveCustomMilkSale(
+                        customer = customer,
+                        year = date.year,
+                        month = date.month,
+                        day = date.day,
+                        status = status,
+                        quantity = qty,
+                        ratePaise = ratePaise,
+                        note = note
+                    )
+                    editingDailyMilkTarget = null
+                },
+                onResetToPending = { entryId ->
+                    viewModel.clearMilkSaleEntry(entryId)
+                    editingDailyMilkTarget = null
+                }
+            )
+        }
+
+        billMilkCustomer?.let { customer ->
+            CustomerMonthlyMilkBillSheet(
+                customer = customer,
+                initialYear = uiState.milkSelectedDate.year,
+                initialMonth = uiState.milkSelectedDate.month,
+                buildSummary = viewModel::buildCustomerMonthlyMilkSummary,
+                onDismiss = { billMilkCustomer = null },
+                onWhatsAppBill = { summary ->
+                    WhatsAppHelper.sendWhatsAppReminder(
+                        context = context,
+                        rawPhone = summary.customer.customerPhone,
+                        message = viewModel.buildCustomerMonthlyMilkBillText(summary)
+                    )
+                },
+                onShareBill = { summary ->
+                    sharePlainText(
+                        context = context,
+                        subject = "GharKhata — ${summary.customer.customerName} Milk Bill",
+                        body = viewModel.buildCustomerMonthlyMilkBillText(summary)
+                    )
+                },
+                onAddBillToKamai = { summary ->
+                    viewModel.recordMilkBillToKamai(summary)
+                    billMilkCustomer = null
+                },
+                onAddBillToUdhar = { summary ->
+                    viewModel.recordMilkBillToUdhar(summary)
+                    billMilkCustomer = null
+                },
+                onEditEntry = { entry ->
+                    billMilkCustomer = null
+                    editingDailyMilkTarget = Triple(
+                        customer,
+                        YmdDate(entry.year, entry.month, entry.day),
+                        entry
                     )
                 }
             )

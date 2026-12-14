@@ -3,6 +3,9 @@ package com.example.data.export
 import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
+import com.example.model.MilkCustomer
+import com.example.model.MilkSaleEntry
+import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.TransactionType
@@ -64,22 +67,56 @@ data class BackupNextDayPlanDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupMilkCustomerDto(
+    val legacyId: Long = 0L,
+    val customerName: String,
+    val customerPhone: String = "",
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRateInr: Double = 70.0,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupMilkSaleEntryDto(
+    val customerLegacyId: Long = 0L,
+    val customerName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val status: String = MilkSaleStatus.DELIVERED.id,
+    val quantity: Double = 0.0,
+    val rateInr: Double = 0.0,
+    val totalAmountInr: Double = 0.0,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
 data class GharKhataBackupPayload(
     val app: String = "GharKhata",
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val currency: String = "INR",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val transactions: List<BackupTransactionDto> = emptyList(),
     val budgets: List<BackupBudgetDto> = emptyList(),
     val udharEntries: List<BackupUdharDto> = emptyList(),
-    val nextDayPlans: List<BackupNextDayPlanDto> = emptyList()
+    val nextDayPlans: List<BackupNextDayPlanDto> = emptyList(),
+    val milkCustomers: List<BackupMilkCustomerDto> = emptyList(),
+    val milkSaleEntries: List<BackupMilkSaleEntryDto> = emptyList()
 )
 
 data class ParsedBackupData(
     val transactions: List<FamilyTransaction>,
     val budgets: List<CategoryBudget>,
     val udharEntries: List<UdharEntry> = emptyList(),
-    val nextDayPlans: List<NextDayPlanItem> = emptyList()
+    val nextDayPlans: List<NextDayPlanItem> = emptyList(),
+    val milkCustomers: List<MilkCustomer> = emptyList(),
+    val milkSaleEntries: List<MilkSaleEntry> = emptyList()
 )
 
 class BackupExportManager {
@@ -90,7 +127,9 @@ class BackupExportManager {
         transactions: List<FamilyTransaction>,
         budgets: List<CategoryBudget>,
         udharEntries: List<UdharEntry> = emptyList(),
-        nextDayPlans: List<NextDayPlanItem> = emptyList()
+        nextDayPlans: List<NextDayPlanItem> = emptyList(),
+        milkCustomers: List<MilkCustomer> = emptyList(),
+        milkSaleEntries: List<MilkSaleEntry> = emptyList()
     ): String {
         val payload = GharKhataBackupPayload(
             exportedAtMillis = System.currentTimeMillis(),
@@ -141,6 +180,36 @@ class BackupExportManager {
                     needsPaymentUpdate = plan.needsPaymentUpdate,
                     note = plan.note,
                     createdAtMillis = plan.createdAtMillis
+                )
+            },
+            milkCustomers = milkCustomers.map { customer ->
+                BackupMilkCustomerDto(
+                    legacyId = customer.id,
+                    customerName = customer.customerName,
+                    customerPhone = customer.customerPhone,
+                    itemName = customer.itemName,
+                    unitLabel = customer.unitLabel,
+                    defaultQuantity = customer.defaultQuantity,
+                    defaultRateInr = customer.defaultRatePaise / 100.0,
+                    isActive = customer.isActive,
+                    createdAtMillis = customer.createdAtMillis
+                )
+            },
+            milkSaleEntries = milkSaleEntries.map { entry ->
+                BackupMilkSaleEntryDto(
+                    customerLegacyId = entry.customerId,
+                    customerName = entry.customerName,
+                    itemName = entry.itemName,
+                    unitLabel = entry.unitLabel,
+                    year = entry.year,
+                    month = entry.month,
+                    day = entry.day,
+                    status = entry.status.id,
+                    quantity = entry.quantity,
+                    rateInr = entry.ratePaise / 100.0,
+                    totalAmountInr = entry.totalAmountPaise / 100.0,
+                    note = entry.note,
+                    createdAtMillis = entry.createdAtMillis
                 )
             }
         )
@@ -243,11 +312,77 @@ class BackupExportManager {
                 )
             }
 
+            val parsedMilkCustomers = payload.milkCustomers.mapNotNull { dto ->
+                val cleanName = dto.customerName.trim().take(80)
+                if (cleanName.isEmpty()) return@mapNotNull null
+                val safeQty = if (dto.defaultQuantity.isFinite() && dto.defaultQuantity > 0.0) {
+                    (dto.defaultQuantity * 100.0).roundToLong() / 100.0
+                } else 1.0
+                val safeRatePaise = if (dto.defaultRateInr.isFinite() && dto.defaultRateInr >= 0.0) {
+                    (dto.defaultRateInr * 100.0).roundToLong()
+                } else 0L
+                MilkCustomer(
+                    id = dto.legacyId,
+                    customerName = cleanName,
+                    customerPhone = dto.customerPhone.trim().take(24),
+                    itemName = dto.itemName.trim().ifBlank { "Buffalo Milk" }.take(60),
+                    unitLabel = dto.unitLabel.trim().ifBlank { "kg" }.take(16),
+                    defaultQuantity = safeQty,
+                    defaultRatePaise = safeRatePaise,
+                    isActive = dto.isActive,
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
+            val parsedMilkSales = payload.milkSaleEntries.mapNotNull { dto ->
+                val cleanName = dto.customerName.trim().take(80)
+                if (cleanName.isEmpty()) return@mapNotNull null
+                val safeYear = dto.year.coerceIn(1990, 2100)
+                val safeMonth = dto.month.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.day.coerceIn(1, maxDay)
+                val status = MilkSaleStatus.fromId(dto.status)
+                val safeQty = if (status == MilkSaleStatus.ABSENT) {
+                    0.0
+                } else if (dto.quantity.isFinite() && dto.quantity > 0.0) {
+                    (dto.quantity * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePaise = if (dto.rateInr.isFinite() && dto.rateInr >= 0.0) {
+                    (dto.rateInr * 100.0).roundToLong()
+                } else 0L
+                val safeTotalPaise = if (status == MilkSaleStatus.ABSENT) {
+                    0L
+                } else if (dto.totalAmountInr.isFinite() && dto.totalAmountInr >= 0.0) {
+                    (dto.totalAmountInr * 100.0).roundToLong()
+                } else {
+                    IndianFormatUtils.computeSaleAmountPaise(safeQty, safeRatePaise)
+                }
+                MilkSaleEntry(
+                    id = 0L,
+                    customerId = dto.customerLegacyId,
+                    customerName = cleanName,
+                    itemName = dto.itemName.trim().ifBlank { "Buffalo Milk" }.take(60),
+                    unitLabel = dto.unitLabel.trim().ifBlank { "kg" }.take(16),
+                    year = safeYear,
+                    month = safeMonth,
+                    day = safeDay,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    status = status,
+                    quantity = safeQty,
+                    ratePaise = safeRatePaise,
+                    totalAmountPaise = safeTotalPaise,
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
             ParsedBackupData(
                 transactions = parsedTransactions,
                 budgets = parsedBudgets,
                 udharEntries = parsedUdhar,
-                nextDayPlans = parsedPlans
+                nextDayPlans = parsedPlans,
+                milkCustomers = parsedMilkCustomers,
+                milkSaleEntries = parsedMilkSales
             )
         }
     }

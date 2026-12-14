@@ -132,7 +132,7 @@ fun DataSettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "${uiState.totalAllTimeTransactions} entries · ${uiState.totalAllTimeUdharEntries} udhar · ${uiState.totalAllTimePlans} plans · ${uiState.totalConfiguredBudgets} budgets saved locally.",
+                            text = "${uiState.totalAllTimeTransactions} entries · ${uiState.totalAllTimeUdharEntries} udhar · ${uiState.totalAllTimeMilkCustomers} milk customers (${uiState.totalAllTimeMilkSales} sales) · ${uiState.totalAllTimePlans} plans · ${uiState.totalConfiguredBudgets} budgets saved locally.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -276,7 +276,7 @@ fun DataSettingsScreen(
             title = { Text("Restore Backup?") },
             text = {
                 Text(
-                    text = "Found ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar records, ${pending.nextDayPlans.size} plans, and ${pending.budgets.size} category budgets.\n\n" +
+                    text = "Found ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar records, ${pending.milkCustomers.size} milk customers (${pending.milkSaleEntries.size} daily sales), ${pending.nextDayPlans.size} plans, and ${pending.budgets.size} category budgets.\n\n" +
                         "Choose Merge to keep existing records and add backup entries, or Replace All to overwrite current data."
                 )
             },

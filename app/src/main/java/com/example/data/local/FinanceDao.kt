@@ -108,3 +108,59 @@ interface NextDayPlanDao {
     @Query("DELETE FROM next_day_plans")
     suspend fun deleteAllPlans()
 }
+
+@Dao
+interface MilkSalesDao {
+    @Query("SELECT * FROM milk_customers ORDER BY isActive DESC, customerName COLLATE NOCASE ASC, id ASC")
+    fun observeAllCustomers(): Flow<List<MilkCustomerEntity>>
+
+    @Query("SELECT * FROM milk_customers ORDER BY id ASC")
+    suspend fun getAllCustomersSnapshot(): List<MilkCustomerEntity>
+
+    @Query("SELECT * FROM milk_customers WHERE id = :id LIMIT 1")
+    suspend fun getCustomerById(id: Long): MilkCustomerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomer(entity: MilkCustomerEntity): Long
+
+    @Update
+    suspend fun updateCustomer(entity: MilkCustomerEntity)
+
+    @Query("DELETE FROM milk_customers WHERE id = :id")
+    suspend fun deleteCustomerById(id: Long)
+
+    @Query("DELETE FROM milk_customers")
+    suspend fun deleteAllCustomers()
+
+    @Query("SELECT * FROM milk_sale_entries ORDER BY dateMillis DESC, id DESC")
+    fun observeAllSaleEntries(): Flow<List<MilkSaleEntryEntity>>
+
+    @Query("SELECT * FROM milk_sale_entries ORDER BY dateMillis DESC, id DESC")
+    suspend fun getAllSaleEntriesSnapshot(): List<MilkSaleEntryEntity>
+
+    @Query("SELECT * FROM milk_sale_entries WHERE customerId = :customerId AND year = :year AND month = :month AND day = :day LIMIT 1")
+    suspend fun getSaleEntryForCustomerAndDate(
+        customerId: Long,
+        year: Int,
+        month: Int,
+        day: Int
+    ): MilkSaleEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSaleEntry(entity: MilkSaleEntryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllSaleEntries(entities: List<MilkSaleEntryEntity>)
+
+    @Update
+    suspend fun updateSaleEntry(entity: MilkSaleEntryEntity)
+
+    @Query("DELETE FROM milk_sale_entries WHERE id = :id")
+    suspend fun deleteSaleEntryById(id: Long)
+
+    @Query("DELETE FROM milk_sale_entries WHERE customerId = :customerId")
+    suspend fun deleteSaleEntriesByCustomerId(customerId: Long)
+
+    @Query("DELETE FROM milk_sale_entries")
+    suspend fun deleteAllSaleEntries()
+}

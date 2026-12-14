@@ -215,6 +215,52 @@ object IndianFormatUtils {
         }
     }
 
+    fun formatQty(qty: Double, unit: String = "kg"): String {
+        val safe = if (qty.isFinite() && qty >= 0.0) qty else 0.0
+        val rounded = (safe * 100.0).roundToLong() / 100.0
+        val numberStr = if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        }
+        return if (unit.isBlank()) numberStr else "$numberStr $unit"
+    }
+
+    fun parseQuantityInput(input: String): Double? {
+        val cleaned = input.replace(",", "").trim()
+        if (cleaned.isEmpty()) return null
+        val value = cleaned.toDoubleOrNull() ?: return null
+        if (!value.isFinite() || value <= 0.0 || value > 10_000.0) return null
+        return (value * 100.0).roundToLong() / 100.0
+    }
+
+    fun quantityToEditableString(qty: Double): String {
+        val safe = if (qty.isFinite() && qty >= 0.0) qty else 0.0
+        val rounded = (safe * 100.0).roundToLong() / 100.0
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    fun computeSaleAmountPaise(qty: Double, ratePaise: Long): Long {
+        if (!qty.isFinite() || qty <= 0.0 || ratePaise <= 0L) return 0L
+        return (qty * ratePaise.toDouble()).roundToLong().coerceAtLeast(0L)
+    }
+
+    fun stepYmd(ymd: YmdDate, deltaDays: Int): YmdDate {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.clear()
+        cal.set(ymd.year, ymd.month - 1, ymd.day, 0, 0, 0)
+        cal.add(Calendar.DAY_OF_MONTH, deltaDays)
+        return YmdDate(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
     fun fileStamp(): String {
         val today = todayYmd()
         return String.format(Locale.US, "%04d%02d%02d", today.year, today.month, today.day)
