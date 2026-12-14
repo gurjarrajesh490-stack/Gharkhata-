@@ -16,9 +16,11 @@ import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
+import com.example.model.ShopUdharEntry
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.util.IndianFormatUtils
+import com.example.util.YmdDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -31,6 +33,7 @@ class FinanceRepository(
     private val udharDao = database.udharDao()
     private val nextDayPlanDao = database.nextDayPlanDao()
     private val milkSalesDao = database.milkSalesDao()
+    private val shopUdharDao = database.shopUdharDao()
 
     val allTransactions: Flow<List<FamilyTransaction>> =
         transactionDao.observeAllTransactions().map { list -> list.map { it.toDomain() } }
@@ -49,6 +52,9 @@ class FinanceRepository(
 
     val allMilkSaleEntries: Flow<List<MilkSaleEntry>> =
         milkSalesDao.observeAllSaleEntries().map { list -> list.map { it.toDomain() } }
+
+    val allShopUdharEntries: Flow<List<ShopUdharEntry>> =
+        shopUdharDao.observeAllShopUdhar().map { list -> list.map { it.toDomain() } }
 
     /**
      * Saves or updates a transaction. If this transaction is linked to a Next Day Plan item,
@@ -341,6 +347,86 @@ class FinanceRepository(
         milkSalesDao.deleteSaleEntryById(entryId)
     }
 
+    /**
+     * Bulk-saves past daily milk entries for an existing customer across a date range [startDate..endDate].
+     * Any date included in [absentDates] is recorded as ABSENT (0 kg, ₹0); all other dates in the range
+     * are saved as DELIVERED with [quantity] and [ratePaise]. Existing entries on those dates are updated in place.
+     */
+    suspend fun saveBulkPastMilkSales(
+        customer: MilkCustomer,
+        startDate: YmdDate,
+        endDate: YmdDate,
+        absentDates: Set<YmdDate>,
+        quantity: Double,
+        ratePaise: Long,
+        note: String = ""
+    ): Int {
+        val startMillis = IndianFormatUtils.ymdToUtcMillis(startDate.year, startDate.month, startDate.day)
+        val endMillis = IndianFormatUtils.ymdToUtcMillis(endDate.year, endDate.month, endDate.day)
+        if (endMillis < startMillis) return 0
+
+        var savedDays = 0
+        database.withTransaction {
+            var current = startDate
+            var safetyCounter = 0
+            while (safetyCounter < 92) {
+                val curMillis = IndianFormatUtils.ymdToUtcMillis(current.year, current.month, current.day)
+                if (curMillis > endMillis) break
+
+                val isAbsent = current in absentDates
+                val status = if (isAbsent) MilkSaleStatus.ABSENT else MilkSaleStatus.DELIVERED
+                val safeQty = if (isAbsent) 0.0 else quantity.coerceAtLeast(0.0)
+                val safeRate = ratePaise.coerceAtLeast(0L)
+                val totalPaise = if (isAbsent) 0L else IndianFormatUtils.computeSaleAmountPaise(safeQty, safeRate)
+
+                val existing = milkSalesDao.getSaleEntryForCustomerAndDate(
+                    customerId = customer.id,
+                    year = current.year,
+                    month = current.month,
+                    day = current.day
+                )
+                val entry = MilkSaleEntry(
+                    id = existing?.id ?: 0L,
+                    customerId = customer.id,
+                    customerName = customer.customerName,
+                    itemName = customer.itemName,
+                    unitLabel = customer.unitLabel,
+                    year = current.year,
+                    month = current.month,
+                    day = current.day,
+                    dateMillis = curMillis,
+                    status = status,
+                    quantity = safeQty,
+                    ratePaise = safeRate,
+                    totalAmountPaise = totalPaise,
+                    note = note.trim(),
+                    createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+                )
+                if (existing == null) {
+                    milkSalesDao.insertSaleEntry(entry.toEntity())
+                } else {
+                    milkSalesDao.updateSaleEntry(entry.toEntity())
+                }
+                savedDays += 1
+                current = IndianFormatUtils.stepYmd(current, 1)
+                safetyCounter += 1
+            }
+        }
+        return savedDays
+    }
+
+    suspend fun saveShopUdharEntry(entry: ShopUdharEntry) {
+        if (entry.id == 0L) {
+            shopUdharDao.insertShopUdhar(entry.toEntity())
+        } else {
+            shopUdharDao.updateShopUdhar(entry.toEntity())
+        }
+    }
+
+    suspend fun deleteShopUdharEntry(id: Long) {
+        shopUdharDao.deleteShopUdharById(id)
+    }
+
     suspend fun exportJsonBackup(): String {
         val transactions = transactionDao.getAllTransactionsSnapshot().map { it.toDomain() }
         val budgets = budgetDao.getAllBudgetsSnapshot().map { it.toDomain() }
@@ -348,13 +434,15 @@ class FinanceRepository(
         val plans = nextDayPlanDao.getAllPlansSnapshot().map { it.toDomain() }
         val milkCustomers = milkSalesDao.getAllCustomersSnapshot().map { it.toDomain() }
         val milkSales = milkSalesDao.getAllSaleEntriesSnapshot().map { it.toDomain() }
+        val shopUdhar = shopUdharDao.getAllShopUdharSnapshot().map { it.toDomain() }
         return backupExportManager.exportToJson(
             transactions = transactions,
             budgets = budgets,
             udharEntries = udhar,
             nextDayPlans = plans,
             milkCustomers = milkCustomers,
-            milkSaleEntries = milkSales
+            milkSaleEntries = milkSales,
+            shopUdharEntries = shopUdhar
         )
     }
 
@@ -375,6 +463,7 @@ class FinanceRepository(
                 nextDayPlanDao.deleteAllPlans()
                 milkSalesDao.deleteAllSaleEntries()
                 milkSalesDao.deleteAllCustomers()
+                shopUdharDao.deleteAllShopUdhar()
             }
             if (data.transactions.isNotEmpty()) {
                 transactionDao.insertAll(data.transactions.map { it.copy(id = 0L).toEntity() })
@@ -395,6 +484,9 @@ class FinanceRepository(
             }
             if (data.nextDayPlans.isNotEmpty()) {
                 nextDayPlanDao.insertAll(data.nextDayPlans.map { it.copy(id = 0L, linkedTransactionId = null).toEntity() })
+            }
+            if (data.shopUdharEntries.isNotEmpty()) {
+                shopUdharDao.insertAll(data.shopUdharEntries.map { it.copy(id = 0L).toEntity() })
             }
 
             if (data.milkCustomers.isNotEmpty() || data.milkSaleEntries.isNotEmpty()) {
@@ -458,6 +550,7 @@ class FinanceRepository(
             nextDayPlanDao.deleteAllPlans()
             milkSalesDao.deleteAllSaleEntries()
             milkSalesDao.deleteAllCustomers()
+            shopUdharDao.deleteAllShopUdhar()
         }
     }
 

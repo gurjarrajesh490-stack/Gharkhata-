@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
@@ -88,6 +89,7 @@ fun MilkSalesView(
     onMarkAbsent: (MilkCustomer) -> Unit,
     onEditDailySale: (DailyMilkCustomerRow) -> Unit,
     onOpenCustomerBill: (MilkCustomer) -> Unit,
+    onOpenPastRecord: (MilkCustomer) -> Unit,
     onMarkAllPendingSame: () -> Unit,
     onShareDailyRegister: () -> Unit,
     modifier: Modifier = Modifier
@@ -296,7 +298,8 @@ fun MilkSalesView(
                     onMarkAbsent = { onMarkAbsent(row.customer) },
                     onEditDailySale = { onEditDailySale(row) },
                     onEditCustomer = { onEditCustomerClick(row.customer) },
-                    onOpenMonthlyBill = { onOpenCustomerBill(row.customer) }
+                    onOpenMonthlyBill = { onOpenCustomerBill(row.customer) },
+                    onOpenPastRecord = { onOpenPastRecord(row.customer) }
                 )
             }
         }
@@ -700,7 +703,8 @@ private fun MilkCustomerDailyCard(
     onMarkAbsent: () -> Unit,
     onEditDailySale: () -> Unit,
     onEditCustomer: () -> Unit,
-    onOpenMonthlyBill: () -> Unit
+    onOpenMonthlyBill: () -> Unit,
+    onOpenPastRecord: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
     val customer = row.customer
@@ -973,48 +977,84 @@ private fun MilkCustomerDailyCard(
                 }
             }
 
-            // Monthly customer footer + Monthly Bill button
-            Row(
+            // Monthly customer footer + Purana Record + Monthly Bill buttons
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "$monthShortLabel: ${IndianFormatUtils.formatQty(row.monthTotalQty, customer.unitLabel)} · ${IndianFormatUtils.formatInr(row.monthTotalAmountPaise)} (${row.monthPresentDays}d, ${row.monthAbsentDays} abs)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(100.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
-                        .clickable(onClick = onOpenMonthlyBill)
-                        .testTag("milk_bill_btn_${customer.id}")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(100.dp))
+                            .clickable(onClick = onOpenPastRecord)
+                            .testTag("milk_past_record_btn_${customer.id}")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ReceiptLong,
-                            contentDescription = "Monthly Bill",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Monthly Bill",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = "Purana Record",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Purana Record",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(100.dp))
+                            .clickable(onClick = onOpenMonthlyBill)
+                            .testTag("milk_bill_btn_${customer.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ReceiptLong,
+                                contentDescription = "Monthly Bill",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Monthly Bill",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

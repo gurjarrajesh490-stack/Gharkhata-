@@ -73,12 +73,17 @@ import com.example.model.MilkSaleEntry
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharType
 import com.example.model.UdharEntry
+import com.example.model.UdharSubTab
 import com.example.model.UdharType
 import com.example.ui.components.AddEditMilkCustomerSheet
 import com.example.ui.components.AddEditNextDayPlanSheet
+import com.example.ui.components.AddEditShopUdharSheet
 import com.example.ui.components.AddEditTransactionSheet
 import com.example.ui.components.AddEditUdharSheet
+import com.example.ui.components.AddPastMilkRecordSheet
 import com.example.ui.components.ConfirmPurchasePaymentSheet
 import com.example.ui.components.CustomerMonthlyMilkBillSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
@@ -180,6 +185,13 @@ fun GharKhataApp(
     var editingMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
     var editingDailyMilkTarget by remember { mutableStateOf<Triple<MilkCustomer, YmdDate, MilkSaleEntry?>?>(null) }
     var billMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
+    var pastRecordMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
+
+    var showShopUdharSheet by remember { mutableStateOf(false) }
+    var editingShopUdhar by remember { mutableStateOf<ShopUdharEntry?>(null) }
+    var prefillShopName by remember { mutableStateOf("") }
+    var prefillShopPhone by remember { mutableStateOf("") }
+    var prefillShopType by remember { mutableStateOf(ShopUdharType.BOUGHT) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -216,10 +228,16 @@ fun GharKhataApp(
     BackHandler(
         enabled = uiState.selectedTab != AppTab.HOME || uiState.homeSubTab != HomeSubTab.HISAB
     ) {
-        if (uiState.selectedTab == AppTab.HOME && uiState.homeSubTab != HomeSubTab.HISAB) {
-            viewModel.selectHomeSubTab(HomeSubTab.HISAB)
-        } else {
-            viewModel.selectTab(AppTab.HOME)
+        when {
+            uiState.selectedTab == AppTab.HOME && uiState.homeSubTab != HomeSubTab.HISAB -> {
+                viewModel.selectHomeSubTab(HomeSubTab.HISAB)
+            }
+            uiState.selectedTab == AppTab.UDHAR && uiState.udharSubTab == UdharSubTab.SHOP -> {
+                viewModel.selectUdharSubTab(UdharSubTab.CUSTOMER)
+            }
+            else -> {
+                viewModel.selectTab(AppTab.HOME)
+            }
         }
     }
 
@@ -229,6 +247,14 @@ fun GharKhataApp(
         prefillUdharPhone = phone
         prefillUdharType = type
         showUdharSheet = true
+    }
+
+    val openNewShopUdhar: (String, String, ShopUdharType) -> Unit = { shopName, phone, type ->
+        editingShopUdhar = null
+        prefillShopName = shopName
+        prefillShopPhone = phone
+        prefillShopType = type
+        showShopUdharSheet = true
     }
 
     // SAF Launcher: Export JSON Backup
@@ -302,12 +328,14 @@ fun GharKhataApp(
     GharKhataTheme(themePreference = uiState.themePreference) {
         val totalBudgetAlerts = uiState.budgetExceededCount + uiState.budgetWarningCount
         val isUdharTab = uiState.selectedTab == AppTab.UDHAR
+        val isUdharShopMode = isUdharTab && uiState.udharSubTab == UdharSubTab.SHOP
         val isMilkMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.MILK_SALES
         val isPlanMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN
 
         val fabLabelRes = when {
             isMilkMode -> R.string.action_add_milk_customer
             isPlanMode -> R.string.action_add_plan
+            isUdharShopMode -> R.string.action_add_shop_udhar
             isUdharTab -> R.string.action_add_udhar
             else -> R.string.action_add_entry
         }
@@ -321,6 +349,7 @@ fun GharKhataApp(
                     editingPlanItem = null
                     showPlanSheet = true
                 }
+                isUdharShopMode -> openNewShopUdhar("", "", ShopUdharType.BOUGHT)
                 isUdharTab -> openNewUdhar("", "", UdharType.GAVE)
                 else -> {
                     editingTransaction = null
@@ -422,6 +451,9 @@ fun GharKhataApp(
                             onOpenMilkCustomerBill = { customer ->
                                 billMilkCustomer = customer
                             },
+                            onOpenMilkPastRecord = { customer ->
+                                pastRecordMilkCustomer = customer
+                            },
                             onMarkAllMilkPendingSame = viewModel::markAllPendingMilkCustomersSame,
                             onShareDailyMilkRegister = {
                                 sharePlainText(
@@ -435,6 +467,7 @@ fun GharKhataApp(
 
                         AppTab.UDHAR -> UdharScreen(
                             uiState = uiState,
+                            onSelectUdharSubTab = viewModel::selectUdharSubTab,
                             onFilterChange = viewModel::setUdharFilter,
                             onSearchQueryChange = viewModel::setUdharSearchQuery,
                             onDateFilterChange = viewModel::setUdharDateFilter,
@@ -466,6 +499,32 @@ fun GharKhataApp(
                                     context = context,
                                     subject = "GharKhata Udhar — ${customer.customerName}",
                                     body = viewModel.buildCustomerUdharShareText(customer)
+                                )
+                            },
+                            onShopFilterChange = viewModel::setShopUdharFilter,
+                            onShopSearchQueryChange = viewModel::setShopUdharSearchQuery,
+                            onShopDateFilterChange = viewModel::setShopUdharDateFilter,
+                            onAddShopUdharClick = { openNewShopUdhar("", "", ShopUdharType.BOUGHT) },
+                            onQuickAddForShop = { shop, type ->
+                                openNewShopUdhar(shop.shopName, shop.shopPhone, type)
+                            },
+                            onEditShopEntry = { entry ->
+                                editingShopUdhar = entry
+                                showShopUdharSheet = true
+                            },
+                            onSettleShop = viewModel::settleShopUdhar,
+                            onShareAllShopUdhar = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Udhar Shop Summary",
+                                    body = viewModel.buildAllShopUdharShareText()
+                                )
+                            },
+                            onShareShopUdhar = { shop ->
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata Udhar Shop — ${shop.shopName}",
+                                    body = viewModel.buildShopUdharShareText(shop)
                                 )
                             },
                             modifier = constrainedModifier
@@ -932,6 +991,78 @@ fun GharKhataApp(
                         YmdDate(entry.year, entry.month, entry.day),
                         entry
                     )
+                },
+                onOpenPastRecord = {
+                    billMilkCustomer = null
+                    pastRecordMilkCustomer = customer
+                }
+            )
+        }
+
+        pastRecordMilkCustomer?.let { customer ->
+            AddPastMilkRecordSheet(
+                customer = customer,
+                defaultEndDate = uiState.milkSelectedDate,
+                onDismiss = { pastRecordMilkCustomer = null },
+                onSaveRange = { startDate, endDate, absentDates, qty, ratePaise, note ->
+                    viewModel.saveBulkPastMilkSales(
+                        customer = customer,
+                        startDate = startDate,
+                        endDate = endDate,
+                        absentDates = absentDates,
+                        quantity = qty,
+                        ratePaise = ratePaise,
+                        note = note
+                    )
+                    pastRecordMilkCustomer = null
+                },
+                onSaveSingle = { date, status, qty, ratePaise, note ->
+                    viewModel.saveCustomMilkSale(
+                        customer = customer,
+                        year = date.year,
+                        month = date.month,
+                        day = date.day,
+                        status = status,
+                        quantity = qty,
+                        ratePaise = ratePaise,
+                        note = note
+                    )
+                    pastRecordMilkCustomer = null
+                }
+            )
+        }
+
+        if (showShopUdharSheet) {
+            AddEditShopUdharSheet(
+                editingEntry = editingShopUdhar,
+                prefillShopName = prefillShopName,
+                prefillShopPhone = prefillShopPhone,
+                prefillType = prefillShopType,
+                knownShopNames = uiState.knownShopNames,
+                onDismiss = {
+                    showShopUdharSheet = false
+                    editingShopUdhar = null
+                },
+                onSave = { existingId, shopName, shopPhone, type, itemName, amountPaise, year, month, day, note ->
+                    viewModel.saveShopUdharEntry(
+                        existingId = existingId,
+                        shopName = shopName,
+                        shopPhone = shopPhone,
+                        type = type,
+                        itemName = itemName,
+                        amountPaise = amountPaise,
+                        year = year,
+                        month = month,
+                        day = day,
+                        note = note
+                    )
+                    showShopUdharSheet = false
+                    editingShopUdhar = null
+                },
+                onDelete = { id ->
+                    viewModel.deleteShopUdharEntry(id)
+                    showShopUdharSheet = false
+                    editingShopUdhar = null
                 }
             )
         }

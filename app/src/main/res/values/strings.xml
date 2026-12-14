@@ -8,6 +8,7 @@
     <string name="nav_data">Backup</string>
     <string name="action_add_entry">Add Entry</string>
     <string name="action_add_udhar">Add Udhar</string>
+    <string name="action_add_shop_udhar">Add Shop Saman</string>
     <string name="action_add_plan">Add Plan</string>
     <string name="action_add_milk_customer">Add Customer</string>
     <string name="label_monthly">Monthly</string>

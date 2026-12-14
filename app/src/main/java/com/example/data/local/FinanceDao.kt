@@ -164,3 +164,27 @@ interface MilkSalesDao {
     @Query("DELETE FROM milk_sale_entries")
     suspend fun deleteAllSaleEntries()
 }
+
+@Dao
+interface ShopUdharDao {
+    @Query("SELECT * FROM shop_udhar_entries ORDER BY dateMillis DESC, id DESC")
+    fun observeAllShopUdhar(): Flow<List<ShopUdharEntryEntity>>
+
+    @Query("SELECT * FROM shop_udhar_entries ORDER BY dateMillis DESC, id DESC")
+    suspend fun getAllShopUdharSnapshot(): List<ShopUdharEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertShopUdhar(entity: ShopUdharEntryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<ShopUdharEntryEntity>)
+
+    @Update
+    suspend fun updateShopUdhar(entity: ShopUdharEntryEntity)
+
+    @Query("DELETE FROM shop_udhar_entries WHERE id = :id")
+    suspend fun deleteShopUdharById(id: Long)
+
+    @Query("DELETE FROM shop_udhar_entries")
+    suspend fun deleteAllShopUdhar()
+}

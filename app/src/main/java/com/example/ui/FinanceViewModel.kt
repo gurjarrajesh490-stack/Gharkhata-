@@ -27,10 +27,15 @@ import com.example.model.MonthlyComparisonPoint
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharFilter
+import com.example.model.ShopUdharSummary
+import com.example.model.ShopUdharType
 import com.example.model.ThemePreference
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharFilter
+import com.example.model.UdharSubTab
 import com.example.model.UdharType
 import com.example.util.IndianFormatUtils
 import com.example.util.PaymentNotificationHelper
@@ -63,9 +68,13 @@ data class FinanceUiState(
     val typeFilter: TransactionType? = null,
     val searchQuery: String = "",
     val transactionDateFilter: DateFilterRange? = null,
+    val udharSubTab: UdharSubTab = UdharSubTab.CUSTOMER,
     val udharFilter: UdharFilter = UdharFilter.ALL,
     val udharSearchQuery: String = "",
     val udharDateFilter: DateFilterRange? = null,
+    val shopUdharFilter: ShopUdharFilter = ShopUdharFilter.ALL,
+    val shopUdharSearchQuery: String = "",
+    val shopUdharDateFilter: DateFilterRange? = null,
     val themePreference: ThemePreference = ThemePreference.LIGHT,
     val periodTransactions: List<FamilyTransaction> = emptyList(),
     val filteredTransactions: List<FamilyTransaction> = emptyList(),
@@ -88,6 +97,13 @@ data class FinanceUiState(
     val totalUdharToGivePaise: Long = 0L,
     val netUdharBalancePaise: Long = 0L,
     val knownCustomerNames: List<String> = emptyList(),
+    val allShopUdharSummaries: List<ShopUdharSummary> = emptyList(),
+    val filteredShopUdharSummaries: List<ShopUdharSummary> = emptyList(),
+    val totalShopBoughtPaise: Long = 0L,
+    val totalShopPaidPaise: Long = 0L,
+    val totalShopRemainingPaise: Long = 0L,
+    val pendingShopCount: Int = 0,
+    val knownShopNames: List<String> = emptyList(),
     val nextDayPlans: List<NextDayPlanItem> = emptyList(),
     val pendingToBuyCount: Int = 0,
     val pendingPaymentUpdateCount: Int = 0,
@@ -107,6 +123,7 @@ data class FinanceUiState(
     val milkMonthTotalAmountPaise: Long = 0L,
     val totalAllTimeTransactions: Int = 0,
     val totalAllTimeUdharEntries: Int = 0,
+    val totalAllTimeShopUdharEntries: Int = 0,
     val totalAllTimePlans: Int = 0,
     val totalAllTimeMilkCustomers: Int = 0,
     val totalAllTimeMilkSales: Int = 0,
@@ -123,9 +140,13 @@ private data class FilterState(
     val typeFilter: TransactionType? = null,
     val searchQuery: String = "",
     val transactionDateFilter: DateFilterRange? = null,
+    val udharSubTab: UdharSubTab = UdharSubTab.CUSTOMER,
     val udharFilter: UdharFilter = UdharFilter.ALL,
     val udharSearchQuery: String = "",
     val udharDateFilter: DateFilterRange? = null,
+    val shopUdharFilter: ShopUdharFilter = ShopUdharFilter.ALL,
+    val shopUdharSearchQuery: String = "",
+    val shopUdharDateFilter: DateFilterRange? = null,
     val milkSelectedDate: YmdDate = IndianFormatUtils.todayYmd(),
     val milkFilter: MilkDailyFilter = MilkDailyFilter.ALL,
     val milkSearchQuery: String = "",
@@ -138,7 +159,8 @@ private data class RepositorySnapshot(
     val udharEntries: List<UdharEntry>,
     val plans: List<NextDayPlanItem>,
     val milkCustomers: List<MilkCustomer>,
-    val milkSaleEntries: List<MilkSaleEntry>
+    val milkSaleEntries: List<MilkSaleEntry>,
+    val shopUdharEntries: List<ShopUdharEntry>
 )
 
 class FinanceViewModel(application: Application) : AndroidViewModel(application) {
@@ -151,11 +173,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
-    private val milkFlow = combine(
+    private val milkAndShopFlow = combine(
         repository.allMilkCustomers,
-        repository.allMilkSaleEntries
-    ) { customers, sales ->
-        customers to sales
+        repository.allMilkSaleEntries,
+        repository.allShopUdharEntries
+    ) { customers, sales, shopUdhar ->
+        Triple(customers, sales, shopUdhar)
     }
 
     private val repoFlow = combine(
@@ -163,9 +186,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         repository.allBudgets,
         repository.allUdharEntries,
         repository.allNextDayPlans,
-        milkFlow
-    ) { transactions, budgets, udhar, plans, (milkCustomers, milkSales) ->
-        RepositorySnapshot(transactions, budgets, udhar, plans, milkCustomers, milkSales)
+        milkAndShopFlow
+    ) { transactions, budgets, udhar, plans, (milkCustomers, milkSales, shopUdhar) ->
+        RepositorySnapshot(transactions, budgets, udhar, plans, milkCustomers, milkSales, shopUdhar)
     }
 
     val uiState: StateFlow<FinanceUiState> = combine(
@@ -180,6 +203,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             allPlans = snapshot.plans,
             allMilkCustomers = snapshot.milkCustomers,
             allMilkSales = snapshot.milkSaleEntries,
+            allShopUdharEntries = snapshot.shopUdharEntries,
             themePref = themePref,
             filter = filter
         )
@@ -257,6 +281,10 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         filterState.update { it.copy(transactionDateFilter = range) }
     }
 
+    fun selectUdharSubTab(subTab: UdharSubTab) {
+        filterState.update { it.copy(selectedTab = AppTab.UDHAR, udharSubTab = subTab) }
+    }
+
     fun setUdharFilter(filter: UdharFilter) {
         filterState.update { it.copy(udharFilter = filter) }
     }
@@ -267,6 +295,18 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun setUdharDateFilter(range: DateFilterRange?) {
         filterState.update { it.copy(udharDateFilter = range) }
+    }
+
+    fun setShopUdharFilter(filter: ShopUdharFilter) {
+        filterState.update { it.copy(shopUdharFilter = filter) }
+    }
+
+    fun setShopUdharSearchQuery(query: String) {
+        filterState.update { it.copy(shopUdharSearchQuery = query) }
+    }
+
+    fun setShopUdharDateFilter(range: DateFilterRange?) {
+        filterState.update { it.copy(shopUdharDateFilter = range) }
     }
 
     fun setMilkSelectedDate(date: YmdDate) {
@@ -783,6 +823,153 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun saveBulkPastMilkSales(
+        customer: MilkCustomer,
+        startDate: YmdDate,
+        endDate: YmdDate,
+        absentDates: Set<YmdDate>,
+        quantity: Double,
+        ratePaise: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            val savedDays = repository.saveBulkPastMilkSales(
+                customer = customer,
+                startDate = startDate,
+                endDate = endDate,
+                absentDates = absentDates,
+                quantity = quantity,
+                ratePaise = ratePaise,
+                note = note
+            )
+            if (savedDays > 0) {
+                val absentInRange = absentDates.count { d ->
+                    val m = IndianFormatUtils.ymdToUtcMillis(d.year, d.month, d.day)
+                    val s = IndianFormatUtils.ymdToUtcMillis(startDate.year, startDate.month, startDate.day)
+                    val e = IndianFormatUtils.ymdToUtcMillis(endDate.year, endDate.month, endDate.day)
+                    m in s..e
+                }
+                val presentDays = (savedDays - absentInRange).coerceAtLeast(0)
+                val absPart = if (absentInRange > 0) ", $absentInRange Absent" else ""
+                _events.emit("${customer.customerName}: $presentDays din purana record save ho gaya$absPart")
+            } else {
+                _events.emit("Sahi start aur end date chunein")
+            }
+        }
+    }
+
+    fun saveShopUdharEntry(
+        existingId: Long,
+        shopName: String,
+        shopPhone: String,
+        type: ShopUdharType,
+        itemName: String,
+        amountPaise: Long,
+        year: Int,
+        month: Int,
+        day: Int,
+        note: String
+    ) {
+        val cleanShop = shopName.trim().take(80)
+        if (cleanShop.isEmpty() || amountPaise <= 0L) return
+        val cleanItem = itemName.trim().take(120).ifBlank {
+            if (type == ShopUdharType.BOUGHT) "Udhar Saman" else "Payment Diya"
+        }
+        viewModelScope.launch {
+            val entry = ShopUdharEntry(
+                id = existingId,
+                shopName = cleanShop,
+                shopPhone = shopPhone.trim().take(24),
+                type = type,
+                itemName = cleanItem,
+                amountPaise = amountPaise,
+                year = year,
+                month = month,
+                day = day,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(year, month, day),
+                note = note.trim().take(160)
+            )
+            repository.saveShopUdharEntry(entry)
+            val prefix = when {
+                existingId != 0L -> "Shop entry updated"
+                type == ShopUdharType.BOUGHT -> "Saman added"
+                else -> "Payment saved"
+            }
+            _events.emit("$prefix: $cleanItem · ${IndianFormatUtils.formatInr(amountPaise)} ($cleanShop)")
+        }
+    }
+
+    fun deleteShopUdharEntry(id: Long) {
+        viewModelScope.launch {
+            repository.deleteShopUdharEntry(id)
+            _events.emit("Shop entry deleted")
+        }
+    }
+
+    fun settleShopUdhar(summary: ShopUdharSummary) {
+        if (summary.remainingToPayPaise <= 0L) return
+        val today = IndianFormatUtils.todayYmd()
+        saveShopUdharEntry(
+            existingId = 0L,
+            shopName = summary.shopName,
+            shopPhone = summary.shopPhone,
+            type = ShopUdharType.PAID,
+            itemName = "Hisab Clear (Full Payment)",
+            amountPaise = summary.remainingToPayPaise,
+            year = today.year,
+            month = today.month,
+            day = today.day,
+            note = "Dukan ka baki chukta kiya"
+        )
+    }
+
+    fun buildShopUdharShareText(summary: ShopUdharSummary): String {
+        val statusLine = when {
+            summary.remainingToPayPaise > 0L ->
+                "Baki (Dena Hai): ${IndianFormatUtils.formatInr(summary.remainingToPayPaise)}"
+            summary.remainingToPayPaise < 0L ->
+                "Advance Jama: ${IndianFormatUtils.formatInr(abs(summary.remainingToPayPaise))}"
+            else -> "Hisab Clear (₹0 Baki)"
+        }
+        return buildString {
+            appendLine("GharKhata — Udhar Shop Hisab (${summary.shopName})")
+            appendLine("-----------------------------")
+            appendLine(statusLine)
+            appendLine("Total Saman Laya: ${IndianFormatUtils.formatInr(summary.totalBoughtPaise)}")
+            appendLine("Total Payment Diya: ${IndianFormatUtils.formatInr(summary.totalPaidPaise)}")
+            if (summary.entries.isNotEmpty()) {
+                appendLine()
+                appendLine("Saman & Payment Details:")
+                summary.entries.take(15).forEach { entry ->
+                    val d = IndianFormatUtils.formatFullDate(entry.year, entry.month, entry.day)
+                    val tag = if (entry.type == ShopUdharType.BOUGHT) "Saman" else "Paid"
+                    val notePart = if (entry.note.isNotBlank()) " (${entry.note})" else ""
+                    appendLine("• $d | $tag: ${entry.itemName} — ${IndianFormatUtils.formatInr(entry.amountPaise)}$notePart")
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun buildAllShopUdharShareText(): String {
+        val state = uiState.value
+        val dateSuffix = state.shopUdharDateFilter?.let { " (${it.label})" } ?: ""
+        return buildString {
+            appendLine("GharKhata — Udhar Shop Summary$dateSuffix")
+            appendLine("-----------------------------")
+            appendLine("Total Dukan Baki (Dena Hai): ${IndianFormatUtils.formatInr(state.totalShopRemainingPaise)}")
+            appendLine("Total Saman Laya: ${IndianFormatUtils.formatInr(state.totalShopBoughtPaise)}")
+            appendLine("Total Payment Diya: ${IndianFormatUtils.formatInr(state.totalShopPaidPaise)}")
+            val pending = state.allShopUdharSummaries.filter { it.remainingToPayPaise > 0L }
+            if (pending.isNotEmpty()) {
+                appendLine()
+                appendLine("Dukan-wise Baki:")
+                pending.forEach { shop ->
+                    appendLine("• ${shop.shopName}: ${IndianFormatUtils.formatInr(shop.remainingToPayPaise)} baki")
+                }
+            }
+        }.trimEnd()
+    }
+
     fun recordMilkBillToKamai(summary: CustomerMonthlyMilkSummary, paymentMode: PaymentMode = PaymentMode.CASH) {
         if (summary.totalAmountPaise <= 0L) return
         val today = IndianFormatUtils.todayYmd()
@@ -908,7 +1095,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 data.udharEntries.isEmpty() &&
                 data.nextDayPlans.isEmpty() &&
                 data.milkCustomers.isEmpty() &&
-                data.milkSaleEntries.isEmpty()
+                data.milkSaleEntries.isEmpty() &&
+                data.shopUdharEntries.isEmpty()
             ) {
                 _events.tryEmit("No valid records found in backup file.")
             } else {
@@ -926,7 +1114,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             repository.applyRestoredBackup(pending, replaceExisting = replaceExisting)
             val modeText = if (replaceExisting) "Restored" else "Merged"
             _events.emit(
-                "$modeText ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar, ${pending.nextDayPlans.size} plans & ${pending.milkCustomers.size} milk customers"
+                "$modeText ${pending.transactions.size} entries, ${pending.udharEntries.size} udhar, ${pending.shopUdharEntries.size} shop udhar & ${pending.milkCustomers.size} milk customers"
             )
         }
     }
@@ -953,6 +1141,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         allPlans: List<NextDayPlanItem>,
         allMilkCustomers: List<MilkCustomer>,
         allMilkSales: List<MilkSaleEntry>,
+        allShopUdharEntries: List<ShopUdharEntry>,
         themePref: ThemePreference,
         filter: FilterState
     ): FinanceUiState {
@@ -1190,6 +1379,73 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             it.year == milkDate.year && it.month == milkDate.month && it.status == MilkSaleStatus.DELIVERED
         }
 
+        val activeShopDateRange = filter.shopUdharDateFilter
+        val shopEntriesInDateScope = if (activeShopDateRange != null) {
+            allShopUdharEntries.filter { entry ->
+                val entryDayMillis = IndianFormatUtils.ymdToUtcMillis(entry.year, entry.month, entry.day)
+                activeShopDateRange.contains(entryDayMillis)
+            }
+        } else {
+            allShopUdharEntries
+        }
+
+        val shopSummaries = shopEntriesInDateScope
+            .groupBy { it.shopName.trim().lowercase() }
+            .values
+            .map { entries ->
+                val sorted = entries.sortedWith(
+                    compareByDescending<ShopUdharEntry> { it.dateMillis }.thenByDescending { it.id }
+                )
+                val displayName = sorted.first().shopName.trim()
+                val phone = sorted.firstOrNull { it.shopPhone.isNotBlank() }?.shopPhone ?: ""
+                val totalBought = sorted.filter { it.type == ShopUdharType.BOUGHT }.sumOf { it.amountPaise }
+                val totalPaid = sorted.filter { it.type == ShopUdharType.PAID }.sumOf { it.amountPaise }
+                ShopUdharSummary(
+                    shopName = displayName,
+                    shopPhone = phone,
+                    totalBoughtPaise = totalBought,
+                    totalPaidPaise = totalPaid,
+                    remainingToPayPaise = totalBought - totalPaid,
+                    entryCount = sorted.size,
+                    lastDateMillis = sorted.first().dateMillis,
+                    entries = sorted
+                )
+            }
+            .sortedWith(
+                compareByDescending<ShopUdharSummary> { it.remainingToPayPaise > 0L }
+                    .thenByDescending { it.lastDateMillis }
+            )
+
+        val totalShopBought = shopSummaries.sumOf { it.totalBoughtPaise }
+        val totalShopPaid = shopSummaries.sumOf { it.totalPaidPaise }
+        val totalShopRemaining = shopSummaries.filter { it.remainingToPayPaise > 0L }.sumOf { it.remainingToPayPaise }
+        val pendingShopCount = shopSummaries.count { it.remainingToPayPaise > 0L }
+
+        val shopQuery = filter.shopUdharSearchQuery.trim()
+        val filteredShops = shopSummaries.filter { summary ->
+            val matchesFilter = when (filter.shopUdharFilter) {
+                ShopUdharFilter.ALL -> true
+                ShopUdharFilter.PENDING -> summary.remainingToPayPaise > 0L
+                ShopUdharFilter.SETTLED -> summary.remainingToPayPaise <= 0L
+            }
+            val matchesQuery = shopQuery.isEmpty() ||
+                summary.shopName.contains(shopQuery, ignoreCase = true) ||
+                summary.shopPhone.contains(shopQuery, ignoreCase = true) ||
+                summary.entries.any {
+                    it.itemName.contains(shopQuery, ignoreCase = true) ||
+                        it.note.contains(shopQuery, ignoreCase = true)
+                }
+            matchesFilter && matchesQuery
+        }
+
+        val knownShops = linkedMapOf<String, String>()
+        allShopUdharEntries.forEach { entry ->
+            val name = entry.shopName.trim()
+            if (name.isNotEmpty()) {
+                knownShops.putIfAbsent(name.lowercase(), name)
+            }
+        }
+
         return FinanceUiState(
             selectedTab = filter.selectedTab,
             homeSubTab = filter.homeSubTab,
@@ -1199,9 +1455,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             typeFilter = filter.typeFilter,
             searchQuery = filter.searchQuery,
             transactionDateFilter = filter.transactionDateFilter,
+            udharSubTab = filter.udharSubTab,
             udharFilter = filter.udharFilter,
             udharSearchQuery = filter.udharSearchQuery,
             udharDateFilter = filter.udharDateFilter,
+            shopUdharFilter = filter.shopUdharFilter,
+            shopUdharSearchQuery = filter.shopUdharSearchQuery,
+            shopUdharDateFilter = filter.shopUdharDateFilter,
             themePreference = themePref,
             periodTransactions = periodTransactions,
             filteredTransactions = filteredTransactions,
@@ -1224,6 +1484,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             totalUdharToGivePaise = totalToGive,
             netUdharBalancePaise = totalToReceive - totalToGive,
             knownCustomerNames = knownCustomers.values.take(15),
+            allShopUdharSummaries = shopSummaries,
+            filteredShopUdharSummaries = filteredShops,
+            totalShopBoughtPaise = totalShopBought,
+            totalShopPaidPaise = totalShopPaid,
+            totalShopRemainingPaise = totalShopRemaining,
+            pendingShopCount = pendingShopCount,
+            knownShopNames = knownShops.values.take(15),
             nextDayPlans = allPlans,
             pendingToBuyCount = pendingToBuy,
             pendingPaymentUpdateCount = pendingPaymentUpdates,
@@ -1243,6 +1510,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             milkMonthTotalAmountPaise = monthDeliveredEntries.sumOf { it.totalAmountPaise },
             totalAllTimeTransactions = allTransactions.size,
             totalAllTimeUdharEntries = allUdharEntries.size,
+            totalAllTimeShopUdharEntries = allShopUdharEntries.size,
             totalAllTimePlans = allPlans.size,
             totalAllTimeMilkCustomers = allMilkCustomers.size,
             totalAllTimeMilkSales = allMilkSales.size,

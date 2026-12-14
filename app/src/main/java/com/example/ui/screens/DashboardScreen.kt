@@ -120,6 +120,7 @@ fun DashboardScreen(
     onMarkMilkAbsent: (MilkCustomer) -> Unit,
     onEditDailyMilkSale: (DailyMilkCustomerRow) -> Unit,
     onOpenMilkCustomerBill: (MilkCustomer) -> Unit,
+    onOpenMilkPastRecord: (MilkCustomer) -> Unit,
     onMarkAllMilkPendingSame: () -> Unit,
     onShareDailyMilkRegister: () -> Unit,
     modifier: Modifier = Modifier
@@ -178,6 +179,7 @@ fun DashboardScreen(
                     onMarkAbsent = onMarkMilkAbsent,
                     onEditDailySale = onEditDailyMilkSale,
                     onOpenCustomerBill = onOpenMilkCustomerBill,
+                    onOpenPastRecord = onOpenMilkPastRecord,
                     onMarkAllPendingSame = onMarkAllMilkPendingSame,
                     onShareDailyRegister = onShareDailyMilkRegister,
                     modifier = Modifier.weight(1f)

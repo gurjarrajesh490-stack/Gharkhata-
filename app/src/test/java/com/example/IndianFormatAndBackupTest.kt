@@ -11,6 +11,8 @@ import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharType
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharType
@@ -284,5 +286,53 @@ class IndianFormatAndBackupTest {
         assertEquals(17_500L, restored.milkSaleEntries[0].totalAmountPaise)
         assertEquals(MilkSaleStatus.ABSENT, restored.milkSaleEntries[1].status)
         assertEquals(0L, restored.milkSaleEntries[1].totalAmountPaise)
+    }
+
+    @Test
+    fun shopUdharBackup_roundTripsCleanly() {
+        val manager = BackupExportManager()
+        val shopEntries = listOf(
+            ShopUdharEntry(
+                id = 1L,
+                shopName = "Gupta Kirana Store",
+                shopPhone = "9811223344",
+                type = ShopUdharType.BOUGHT,
+                itemName = "10 kg Atta + 2 L Tel",
+                amountPaise = 950_00L,
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                note = "Parchi 12"
+            ),
+            ShopUdharEntry(
+                id = 2L,
+                shopName = "Gupta Kirana Store",
+                shopPhone = "9811223344",
+                type = ShopUdharType.PAID,
+                itemName = "UPI Payment",
+                amountPaise = 500_00L,
+                year = 2026,
+                month = 12,
+                day = 15,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 15),
+                note = "Half jama"
+            )
+        )
+
+        val json = manager.exportToJson(
+            transactions = emptyList(),
+            budgets = emptyList(),
+            shopUdharEntries = shopEntries
+        )
+        val restored = manager.parseFromJson(json).getOrThrow()
+
+        assertEquals(2, restored.shopUdharEntries.size)
+        assertEquals("Gupta Kirana Store", restored.shopUdharEntries[0].shopName)
+        assertEquals("10 kg Atta + 2 L Tel", restored.shopUdharEntries[0].itemName)
+        assertEquals(ShopUdharType.BOUGHT, restored.shopUdharEntries[0].type)
+        assertEquals(950_00L, restored.shopUdharEntries[0].amountPaise)
+        assertEquals(ShopUdharType.PAID, restored.shopUdharEntries[1].type)
+        assertEquals(500_00L, restored.shopUdharEntries[1].amountPaise)
     }
 }

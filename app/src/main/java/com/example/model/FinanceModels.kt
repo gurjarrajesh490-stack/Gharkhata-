@@ -462,3 +462,50 @@ data class CustomerMonthlyMilkSummary(
     val totalQuantity: Double,
     val totalAmountPaise: Long
 )
+
+enum class UdharSubTab {
+    CUSTOMER,
+    SHOP
+}
+
+enum class ShopUdharType(val id: String, val label: String, val hinglishLabel: String) {
+    BOUGHT("BOUGHT", "Item Bought", "Saman Laya (Udhar)"),
+    PAID("PAID", "Payment Given", "Payment Diya (Jama)");
+
+    companion object {
+        fun fromId(id: String): ShopUdharType =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BOUGHT
+    }
+}
+
+enum class ShopUdharFilter {
+    ALL,
+    PENDING,
+    SETTLED
+}
+
+data class ShopUdharEntry(
+    val id: Long = 0L,
+    val shopName: String,
+    val shopPhone: String = "",
+    val type: ShopUdharType = ShopUdharType.BOUGHT,
+    val itemName: String = "",
+    val amountPaise: Long,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class ShopUdharSummary(
+    val shopName: String,
+    val shopPhone: String,
+    val totalBoughtPaise: Long,
+    val totalPaidPaise: Long,
+    val remainingToPayPaise: Long, // > 0 means Dukan ko dena baki hai
+    val entryCount: Int,
+    val lastDateMillis: Long,
+    val entries: List<ShopUdharEntry>
+)

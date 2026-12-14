@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UdharEntryEntity::class,
         NextDayPlanEntity::class,
         MilkCustomerEntity::class,
-        MilkSaleEntryEntity::class
+        MilkSaleEntryEntity::class,
+        ShopUdharEntryEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun udharDao(): UdharDao
     abstract fun nextDayPlanDao(): NextDayPlanDao
     abstract fun milkSalesDao(): MilkSalesDao
+    abstract fun shopUdharDao(): ShopUdharDao
 
     companion object {
         @Volatile
@@ -129,6 +131,31 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `shop_udhar_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `shopName` TEXT NOT NULL,
+                        `shopPhone` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `itemName` TEXT NOT NULL,
+                        `amountPaise` INTEGER NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `day` INTEGER NOT NULL,
+                        `dateMillis` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shop_udhar_entries_shopName` ON `shop_udhar_entries` (`shopName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shop_udhar_entries_dateMillis` ON `shop_udhar_entries` (`dateMillis`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -136,7 +163,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "gharkhata_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

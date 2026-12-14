@@ -8,6 +8,8 @@ import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharType
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharType
@@ -97,9 +99,23 @@ data class BackupMilkSaleEntryDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupShopUdharDto(
+    val shopName: String,
+    val shopPhone: String = "",
+    val type: String = ShopUdharType.BOUGHT.id,
+    val itemName: String = "",
+    val amountInr: Double,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
 data class GharKhataBackupPayload(
     val app: String = "GharKhata",
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val currency: String = "INR",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val transactions: List<BackupTransactionDto> = emptyList(),
@@ -107,7 +123,8 @@ data class GharKhataBackupPayload(
     val udharEntries: List<BackupUdharDto> = emptyList(),
     val nextDayPlans: List<BackupNextDayPlanDto> = emptyList(),
     val milkCustomers: List<BackupMilkCustomerDto> = emptyList(),
-    val milkSaleEntries: List<BackupMilkSaleEntryDto> = emptyList()
+    val milkSaleEntries: List<BackupMilkSaleEntryDto> = emptyList(),
+    val shopUdharEntries: List<BackupShopUdharDto> = emptyList()
 )
 
 data class ParsedBackupData(
@@ -116,7 +133,8 @@ data class ParsedBackupData(
     val udharEntries: List<UdharEntry> = emptyList(),
     val nextDayPlans: List<NextDayPlanItem> = emptyList(),
     val milkCustomers: List<MilkCustomer> = emptyList(),
-    val milkSaleEntries: List<MilkSaleEntry> = emptyList()
+    val milkSaleEntries: List<MilkSaleEntry> = emptyList(),
+    val shopUdharEntries: List<ShopUdharEntry> = emptyList()
 )
 
 class BackupExportManager {
@@ -129,7 +147,8 @@ class BackupExportManager {
         udharEntries: List<UdharEntry> = emptyList(),
         nextDayPlans: List<NextDayPlanItem> = emptyList(),
         milkCustomers: List<MilkCustomer> = emptyList(),
-        milkSaleEntries: List<MilkSaleEntry> = emptyList()
+        milkSaleEntries: List<MilkSaleEntry> = emptyList(),
+        shopUdharEntries: List<ShopUdharEntry> = emptyList()
     ): String {
         val payload = GharKhataBackupPayload(
             exportedAtMillis = System.currentTimeMillis(),
@@ -208,6 +227,20 @@ class BackupExportManager {
                     quantity = entry.quantity,
                     rateInr = entry.ratePaise / 100.0,
                     totalAmountInr = entry.totalAmountPaise / 100.0,
+                    note = entry.note,
+                    createdAtMillis = entry.createdAtMillis
+                )
+            },
+            shopUdharEntries = shopUdharEntries.map { entry ->
+                BackupShopUdharDto(
+                    shopName = entry.shopName,
+                    shopPhone = entry.shopPhone,
+                    type = entry.type.id,
+                    itemName = entry.itemName,
+                    amountInr = entry.amountPaise / 100.0,
+                    year = entry.year,
+                    month = entry.month,
+                    day = entry.day,
                     note = entry.note,
                     createdAtMillis = entry.createdAtMillis
                 )
@@ -376,13 +409,37 @@ class BackupExportManager {
                 )
             }
 
+            val parsedShopUdhar = payload.shopUdharEntries.mapNotNull { dto ->
+                val cleanShop = dto.shopName.trim().take(80)
+                if (cleanShop.isEmpty() || !dto.amountInr.isFinite() || dto.amountInr <= 0.0) return@mapNotNull null
+                val safeYear = dto.year.coerceIn(1990, 2100)
+                val safeMonth = dto.month.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.day.coerceIn(1, maxDay)
+                ShopUdharEntry(
+                    id = 0L,
+                    shopName = cleanShop,
+                    shopPhone = dto.shopPhone.trim().take(24),
+                    type = ShopUdharType.fromId(dto.type),
+                    itemName = dto.itemName.trim().take(160),
+                    amountPaise = (dto.amountInr * 100.0).roundToLong().coerceAtLeast(1L),
+                    year = safeYear,
+                    month = safeMonth,
+                    day = safeDay,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
             ParsedBackupData(
                 transactions = parsedTransactions,
                 budgets = parsedBudgets,
                 udharEntries = parsedUdhar,
                 nextDayPlans = parsedPlans,
                 milkCustomers = parsedMilkCustomers,
-                milkSaleEntries = parsedMilkSales
+                milkSaleEntries = parsedMilkSales,
+                shopUdharEntries = parsedShopUdhar
             )
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,8 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CustomerUdharSummary
 import com.example.model.DateFilterRange
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharFilter
+import com.example.model.ShopUdharSummary
+import com.example.model.ShopUdharType
 import com.example.model.UdharEntry
 import com.example.model.UdharFilter
+import com.example.model.UdharSubTab
 import com.example.model.UdharType
 import com.example.ui.FinanceUiState
 import com.example.ui.components.DateWiseFilterBar
@@ -74,6 +80,7 @@ import kotlin.math.abs
 @Composable
 fun UdharScreen(
     uiState: FinanceUiState,
+    onSelectUdharSubTab: (UdharSubTab) -> Unit,
     onFilterChange: (UdharFilter) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onDateFilterChange: (DateFilterRange?) -> Unit,
@@ -84,20 +91,53 @@ fun UdharScreen(
     onShareAllUdhar: () -> Unit,
     onShareCustomerUdhar: (CustomerUdharSummary) -> Unit,
     onSendWhatsAppReminder: (CustomerUdharSummary) -> Unit,
+    onShopFilterChange: (ShopUdharFilter) -> Unit,
+    onShopSearchQueryChange: (String) -> Unit,
+    onShopDateFilterChange: (DateFilterRange?) -> Unit,
+    onAddShopUdharClick: () -> Unit,
+    onQuickAddForShop: (ShopUdharSummary, ShopUdharType) -> Unit,
+    onEditShopEntry: (ShopUdharEntry) -> Unit,
+    onSettleShop: (ShopUdharSummary) -> Unit,
+    onShareAllShopUdhar: () -> Unit,
+    onShareShopUdhar: (ShopUdharSummary) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expandedCustomerKey by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            bottom = 104.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        UdharSubTabToggleBar(
+            selectedSubTab = uiState.udharSubTab,
+            pendingShopCount = uiState.pendingShopCount,
+            onSelect = onSelectUdharSubTab
+        )
+
+        if (uiState.udharSubTab == UdharSubTab.SHOP) {
+            ShopUdharView(
+                uiState = uiState,
+                onFilterChange = onShopFilterChange,
+                onSearchQueryChange = onShopSearchQueryChange,
+                onDateFilterChange = onShopDateFilterChange,
+                onAddShopUdharClick = onAddShopUdharClick,
+                onQuickAddForShop = onQuickAddForShop,
+                onEditEntry = onEditShopEntry,
+                onSettleShop = onSettleShop,
+                onShareAllShopUdhar = onShareAllShopUdhar,
+                onShareShopUdhar = onShareShopUdhar,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 104.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
         item(key = "udhar_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -248,6 +288,113 @@ fun UdharScreen(
                     onShare = { onShareCustomerUdhar(customer) },
                     onWhatsAppReminder = { onSendWhatsAppReminder(customer) }
                 )
+            }
+        }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UdharSubTabToggleBar(
+    selectedSubTab: UdharSubTab,
+    pendingShopCount: Int,
+    onSelect: (UdharSubTab) -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            UdharSubTabChip(
+                label = "Customer Udhar",
+                icon = Icons.Rounded.Groups,
+                selected = selectedSubTab == UdharSubTab.CUSTOMER,
+                badgeCount = 0,
+                onClick = { onSelect(UdharSubTab.CUSTOMER) },
+                testTag = "subtab_udhar_customer",
+                modifier = Modifier.weight(1f)
+            )
+            UdharSubTabChip(
+                label = "Udhar Shop",
+                icon = Icons.Rounded.Storefront,
+                selected = selectedSubTab == UdharSubTab.SHOP,
+                badgeCount = pendingShopCount,
+                onClick = { onSelect(UdharSubTab.SHOP) },
+                testTag = "subtab_udhar_shop",
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun UdharSubTabChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (badgeCount > 0) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = if (selected) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color.White else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
             }
         }
     }

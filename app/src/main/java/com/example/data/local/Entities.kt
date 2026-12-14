@@ -11,6 +11,8 @@ import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
+import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharType
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharType
@@ -130,6 +132,28 @@ data class MilkSaleEntryEntity(
     val quantity: Double = 0.0,
     val ratePaise: Long = 0L,
     val totalAmountPaise: Long = 0L,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "shop_udhar_entries",
+    indices = [
+        Index(value = ["shopName"]),
+        Index(value = ["dateMillis"])
+    ]
+)
+data class ShopUdharEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val shopName: String,
+    val shopPhone: String = "",
+    val type: String = ShopUdharType.BOUGHT.id,
+    val itemName: String = "",
+    val amountPaise: Long,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -292,6 +316,36 @@ fun MilkSaleEntry.toEntity(): MilkSaleEntryEntity = MilkSaleEntryEntity(
     quantity = quantity,
     ratePaise = ratePaise,
     totalAmountPaise = totalAmountPaise,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun ShopUdharEntryEntity.toDomain(): ShopUdharEntry = ShopUdharEntry(
+    id = id,
+    shopName = shopName,
+    shopPhone = shopPhone,
+    type = ShopUdharType.fromId(type),
+    itemName = itemName,
+    amountPaise = amountPaise,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun ShopUdharEntry.toEntity(): ShopUdharEntryEntity = ShopUdharEntryEntity(
+    id = id,
+    shopName = shopName,
+    shopPhone = shopPhone,
+    type = type.id,
+    itemName = itemName,
+    amountPaise = amountPaise,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
     note = note,
     createdAtMillis = createdAtMillis
 )

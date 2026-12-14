@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Share
@@ -756,7 +757,8 @@ fun CustomerMonthlyMilkBillSheet(
     onShareBill: (CustomerMonthlyMilkSummary) -> Unit,
     onAddBillToKamai: (CustomerMonthlyMilkSummary) -> Unit,
     onAddBillToUdhar: (CustomerMonthlyMilkSummary) -> Unit,
-    onEditEntry: (MilkSaleEntry) -> Unit
+    onEditEntry: (MilkSaleEntry) -> Unit,
+    onOpenPastRecord: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val financialColors = LocalFinancialColors.current
@@ -986,11 +988,44 @@ fun CustomerMonthlyMilkBillSheet(
 
             HorizontalDivider()
 
-            Text(
-                text = "Date-wise Record (${summary.entries.size} days)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Date-wise Record (${summary.entries.size} days)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .clickable(onClick = onOpenPastRecord)
+                        .testTag("milk_bill_add_past_record_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = "Add past milk record",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "+ Purana Record",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
 
             if (summary.entries.isEmpty()) {
                 Text(
