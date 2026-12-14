@@ -335,4 +335,22 @@ class IndianFormatAndBackupTest {
         assertEquals(ShopUdharType.PAID, restored.shopUdharEntries[1].type)
         assertEquals(500_00L, restored.shopUdharEntries[1].amountPaise)
     }
+
+    @Test
+    fun householdCategories_includeUdharShopAndMilkSalesIncome() {
+        assertEquals(
+            HouseholdCategory.UDHAR_SHOP,
+            HouseholdCategory.fromId("UDHAR_SHOP", TransactionType.EXPENSE)
+        )
+        assertEquals(TransactionType.EXPENSE, HouseholdCategory.UDHAR_SHOP.type)
+        assertEquals("Udhar Dukan", HouseholdCategory.UDHAR_SHOP.shortName)
+
+        assertEquals(
+            HouseholdCategory.MILK_SALES_INCOME,
+            HouseholdCategory.fromId("MILK_SALES_INCOME", TransactionType.INCOME)
+        )
+        assertEquals(TransactionType.INCOME, HouseholdCategory.MILK_SALES_INCOME.type)
+        assertEquals("Milk Bech", HouseholdCategory.MILK_SALES_INCOME.shortName)
+    }
 }
+

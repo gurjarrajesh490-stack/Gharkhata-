@@ -157,7 +157,7 @@ fun UdharScreen(
                     )
                 }
 
-                if (uiState.allCustomerUdharSummaries.isNotEmpty()) {
+                if (uiState.allCustomerUdharSummaries.isNotEmpty() || uiState.allShopUdharSummaries.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -193,7 +193,7 @@ fun UdharScreen(
                 toReceivePaise = uiState.totalUdharToReceivePaise,
                 toGivePaise = uiState.totalUdharToGivePaise,
                 netBalancePaise = uiState.netUdharBalancePaise,
-                customerCount = uiState.allCustomerUdharSummaries.size,
+                customerCount = uiState.allCustomerUdharSummaries.size + uiState.allShopUdharSummaries.size,
                 activeDateFilterLabel = uiState.udharDateFilter?.label
             )
         }
@@ -255,7 +255,10 @@ fun UdharScreen(
             }
         }
 
-        if (uiState.filteredCustomerUdharSummaries.isEmpty()) {
+        val noUdharMatches = uiState.filteredCustomerUdharSummaries.isEmpty() &&
+            uiState.syncedShopUdharForCustomerTab.isEmpty()
+
+        if (noUdharMatches) {
             item(key = "udhar_empty") {
                 EmptyUdharCard(
                     hasFilter = uiState.udharFilter != UdharFilter.ALL ||
@@ -270,24 +273,73 @@ fun UdharScreen(
                 )
             }
         } else {
-            items(
-                items = uiState.filteredCustomerUdharSummaries,
-                key = { it.customerName.lowercase() }
-            ) { customer ->
-                val key = customer.customerName.lowercase()
-                val expanded = expandedCustomerKey == key
-                CustomerUdharCard(
-                    summary = customer,
-                    expanded = expanded,
-                    onToggleExpand = {
-                        expandedCustomerKey = if (expanded) null else key
-                    },
-                    onQuickAdd = { type -> onQuickAddForCustomer(customer, type) },
-                    onEditEntry = onEditEntry,
-                    onSettle = { onSettleCustomer(customer) },
-                    onShare = { onShareCustomerUdhar(customer) },
-                    onWhatsAppReminder = { onSendWhatsAppReminder(customer) }
-                )
+            if (uiState.syncedShopUdharForCustomerTab.isNotEmpty()) {
+                item(key = "synced_shop_section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Udhar Shop Total (Auto Dena Hai)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${uiState.syncedShopUdharForCustomerTab.size} ${if (uiState.syncedShopUdharForCustomerTab.size == 1) "Shop" else "Shops"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                items(
+                    items = uiState.syncedShopUdharForCustomerTab,
+                    key = { "synced_shop_${it.shopName.lowercase()}" }
+                ) { shop ->
+                    SyncedShopTotalCard(
+                        summary = shop,
+                        onOpenShopDetails = { onSelectUdharSubTab(UdharSubTab.SHOP) },
+                        onChukta = { onSettleShop(shop) }
+                    )
+                }
+            }
+
+            if (uiState.filteredCustomerUdharSummaries.isNotEmpty()) {
+                if (uiState.syncedShopUdharForCustomerTab.isNotEmpty()) {
+                    item(key = "customer_udhar_section_header") {
+                        Text(
+                            text = "Customers",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                items(
+                    items = uiState.filteredCustomerUdharSummaries,
+                    key = { it.customerName.lowercase() }
+                ) { customer ->
+                    val key = customer.customerName.lowercase()
+                    val expanded = expandedCustomerKey == key
+                    CustomerUdharCard(
+                        summary = customer,
+                        expanded = expanded,
+                        onToggleExpand = {
+                            expandedCustomerKey = if (expanded) null else key
+                        },
+                        onQuickAdd = { type -> onQuickAddForCustomer(customer, type) },
+                        onEditEntry = onEditEntry,
+                        onSettle = { onSettleCustomer(customer) },
+                        onShare = { onShareCustomerUdhar(customer) },
+                        onWhatsAppReminder = { onSendWhatsAppReminder(customer) }
+                    )
+                }
             }
         }
             }
@@ -644,12 +696,36 @@ private fun CustomerUdharCard(
                         fontWeight = FontWeight.Bold,
                         color = balanceColor
                     )
-                    Text(
-                        text = statusBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = balanceColor
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = statusBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = balanceColor
+                        )
+                        if (summary.netBalancePaise != 0L) {
+                            Surface(
+                                shape = RoundedCornerShape(100.dp),
+                                color = financialColors.income.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .clickable(onClick = onSettle)
+                                    .testTag("customer_quick_chukta_${summary.customerName.lowercase().replace(' ', '_')}")
+                            ) {
+                                Text(
+                                    text = "Chukta",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = financialColors.income,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(4.dp))
@@ -893,3 +969,148 @@ private fun EmptyUdharCard(
         }
     }
 }
+
+@Composable
+private fun SyncedShopTotalCard(
+    summary: ShopUdharSummary,
+    onOpenShopDetails: () -> Unit,
+    onChukta: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val remaining = summary.remainingToPayPaise
+    val balanceColor = when {
+        remaining > 0L -> financialColors.expense
+        remaining < 0L -> financialColors.income
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val statusLabel = when {
+        remaining > 0L -> "Dena Hai"
+        remaining < 0L -> "Advance"
+        else -> "Chukta"
+    }
+    val safeTag = summary.shopName.lowercase().replace(' ', '_')
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenShopDetails)
+            .testTag("synced_shop_total_card_$safeTag")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(financialColors.expenseContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "Udhar Shop",
+                    tint = financialColors.expense,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = summary.shopName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Shop",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Saman ke liye tap karein",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = IndianFormatUtils.formatInr(abs(remaining)),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = balanceColor
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = balanceColor
+                    )
+                    if (remaining > 0L) {
+                        Surface(
+                            shape = RoundedCornerShape(100.dp),
+                            color = financialColors.income,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .clickable(onClick = onChukta)
+                                .testTag("synced_shop_chukta_$safeTag")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircleOutline,
+                                    contentDescription = "Chukta",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "Chukta",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

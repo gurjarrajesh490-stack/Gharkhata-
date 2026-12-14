@@ -74,6 +74,7 @@ import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
 import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharSummary
 import com.example.model.ShopUdharType
 import com.example.model.UdharEntry
 import com.example.model.UdharSubTab
@@ -88,6 +89,7 @@ import com.example.ui.components.ConfirmPurchasePaymentSheet
 import com.example.ui.components.CustomerMonthlyMilkBillSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
 import com.example.ui.components.ShareKharchaSelectorSheet
+import com.example.ui.components.ShopChuktaDialog
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DataSettingsScreen
@@ -192,6 +194,7 @@ fun GharKhataApp(
     var prefillShopName by remember { mutableStateOf("") }
     var prefillShopPhone by remember { mutableStateOf("") }
     var prefillShopType by remember { mutableStateOf(ShopUdharType.BOUGHT) }
+    var chuktaShopTarget by remember { mutableStateOf<ShopUdharSummary?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -512,7 +515,9 @@ fun GharKhataApp(
                                 editingShopUdhar = entry
                                 showShopUdharSheet = true
                             },
-                            onSettleShop = viewModel::settleShopUdhar,
+                            onSettleShop = { shop ->
+                                chuktaShopTarget = shop
+                            },
                             onShareAllShopUdhar = {
                                 sharePlainText(
                                     context = context,
@@ -728,6 +733,7 @@ fun GharKhataApp(
                 defaultYear = uiState.selectedYear,
                 defaultMonth = uiState.selectedMonth,
                 knownCustomerNames = uiState.knownCustomerNames,
+                knownShopNames = uiState.knownShopNames,
                 onDismiss = {
                     showEntrySheet = false
                     editingTransaction = null
@@ -1043,7 +1049,7 @@ fun GharKhataApp(
                     showShopUdharSheet = false
                     editingShopUdhar = null
                 },
-                onSave = { existingId, shopName, shopPhone, type, itemName, amountPaise, year, month, day, note ->
+                onSave = { existingId, shopName, shopPhone, type, itemName, amountPaise, year, month, day, note, paymentMode ->
                     viewModel.saveShopUdharEntry(
                         existingId = existingId,
                         shopName = shopName,
@@ -1054,7 +1060,8 @@ fun GharKhataApp(
                         year = year,
                         month = month,
                         day = day,
-                        note = note
+                        note = note,
+                        paymentMode = paymentMode
                     )
                     showShopUdharSheet = false
                     editingShopUdhar = null
@@ -1063,6 +1070,22 @@ fun GharKhataApp(
                     viewModel.deleteShopUdharEntry(id)
                     showShopUdharSheet = false
                     editingShopUdhar = null
+                }
+            )
+        }
+
+        chuktaShopTarget?.let { shop ->
+            ShopChuktaDialog(
+                summary = shop,
+                onDismiss = { chuktaShopTarget = null },
+                onConfirmChukta = { paidAmountPaise, paymentMode, note ->
+                    viewModel.settleShopUdhar(
+                        summary = shop,
+                        paidAmountPaise = paidAmountPaise,
+                        paymentMode = paymentMode,
+                        note = note
+                    )
+                    chuktaShopTarget = null
                 }
             )
         }

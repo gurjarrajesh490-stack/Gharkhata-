@@ -79,6 +79,7 @@ fun AddEditTransactionSheet(
     defaultYear: Int,
     defaultMonth: Int,
     knownCustomerNames: List<String> = emptyList(),
+    knownShopNames: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
         existingId: Long,
@@ -473,14 +474,41 @@ fun AddEditTransactionSheet(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            // Customer / Person link when Other Expense is chosen (or already attached)
-            if (selectedCategory == HouseholdCategory.OTHER_EXPENSE || customerNameText.isNotBlank()) {
+            // Customer / Shop link when Other Expense, Udhar Dukan, Milk Sales Income, or already attached
+            val showLinkedPartyInput = selectedCategory == HouseholdCategory.OTHER_EXPENSE ||
+                selectedCategory == HouseholdCategory.UDHAR_SHOP ||
+                selectedCategory == HouseholdCategory.MILK_SALES_INCOME ||
+                customerNameText.isNotBlank()
+            if (showLinkedPartyInput) {
+                val isShopCategory = selectedCategory == HouseholdCategory.UDHAR_SHOP
+                val isMilkCategory = selectedCategory == HouseholdCategory.MILK_SALES_INCOME
+                val suggestionList = if (isShopCategory && knownShopNames.isNotEmpty()) {
+                    knownShopNames
+                } else {
+                    knownCustomerNames
+                }
                 Spacer(modifier = Modifier.height(14.dp))
                 OutlinedTextField(
                     value = customerNameText,
                     onValueChange = { customerNameText = it.take(80) },
-                    label = { Text("Customer / Person Name (Optional)") },
-                    placeholder = { Text("e.g., Ramesh Ji, Shop Customer") },
+                    label = {
+                        Text(
+                            when {
+                                isShopCategory -> "Dukan / Shop Name (Optional)"
+                                isMilkCategory -> "Milk Customer Name (Optional)"
+                                else -> "Customer / Person Name (Optional)"
+                            }
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            when {
+                                isShopCategory -> "e.g., Gupta Kirana, Yadav Pashu Aahar"
+                                isMilkCategory -> "e.g., Ramesh Ji, Sharma Ji"
+                                else -> "e.g., Ramesh Ji, Shop Customer"
+                            }
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.PersonOutline,
@@ -498,13 +526,13 @@ fun AddEditTransactionSheet(
                         .testTag("entry_customer_input")
                 )
 
-                if (knownCustomerNames.isNotEmpty()) {
+                if (suggestionList.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        knownCustomerNames.forEach { name ->
+                        suggestionList.forEach { name ->
                             val isSelected = name.equals(customerNameText.trim(), ignoreCase = true)
                             Surface(
                                 shape = RoundedCornerShape(100.dp),

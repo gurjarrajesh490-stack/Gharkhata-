@@ -508,6 +508,115 @@ private fun ShopUdharCard(
                 )
             }
 
+            // Always-visible 1-tap bar right next to/under Total Amount: + Saman | + Pay | Chukta
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = financialColors.expenseContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onQuickAdd(ShopUdharType.BOUGHT) }
+                        .testTag("shop_quick_add_saman_${summary.shopName.lowercase().replace(' ', '_')}")
+                ) {
+                    Text(
+                        text = "+ Saman",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = financialColors.onExpenseContainer,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onQuickAdd(ShopUdharType.PAID) }
+                        .testTag("shop_quick_pay_${summary.shopName.lowercase().replace(' ', '_')}")
+                ) {
+                    Text(
+                        text = "+ Pay",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                    )
+                }
+
+                if (summary.remainingToPayPaise > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = financialColors.income,
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onSettle)
+                            .testTag("shop_chukta_btn_${summary.shopName.lowercase().replace(' ', '_')}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircleOutline,
+                                contentDescription = "Udhar Chukta",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Chukta",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onShare)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Share shop hisab",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Share",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = expanded) {
                 Column(
                     modifier = Modifier
@@ -517,85 +626,42 @@ private fun ShopUdharCard(
                 ) {
                     HorizontalDivider(color = financialColors.cardBorder)
 
-                    // Quick Action Strip: + Saman Laya, + Payment Diya, Share
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Saman: ${IndianFormatUtils.formatInr(summary.totalBoughtPaise)} · Paid: ${IndianFormatUtils.formatInr(summary.totalPaidPaise)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = financialColors.expenseContainer,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onQuickAdd(ShopUdharType.BOUGHT) }
-                        ) {
-                            Text(
-                                text = "+ Saman Laya",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = financialColors.onExpenseContainer,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = financialColors.incomeContainer,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onQuickAdd(ShopUdharType.PAID) }
-                        ) {
-                            Text(
-                                text = "+ Payment",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = financialColors.onIncomeContainer,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(100.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(100.dp))
                                 .clickable(onClick = onShare)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Share,
                                     contentDescription = "Share shop hisab",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Share",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
-                        }
-                    }
-
-                    if (summary.remainingToPayPaise > 0L) {
-                        OutlinedButton(
-                            onClick = onSettle,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircleOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Hisab Clear (${IndianFormatUtils.formatInr(summary.remainingToPayPaise)} Paid)"
-                            )
                         }
                     }
 

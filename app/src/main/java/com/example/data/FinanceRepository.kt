@@ -17,6 +17,7 @@ import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharType
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.util.IndianFormatUtils
@@ -415,12 +416,50 @@ class FinanceRepository(
         return savedDays
     }
 
-    suspend fun saveShopUdharEntry(entry: ShopUdharEntry) {
-        if (entry.id == 0L) {
-            shopUdharDao.insertShopUdhar(entry.toEntity())
-        } else {
-            shopUdharDao.updateShopUdhar(entry.toEntity())
+    suspend fun saveShopUdharEntry(
+        entry: ShopUdharEntry,
+        paymentMode: PaymentMode = PaymentMode.UPI,
+        autoRecordExpense: Boolean = true
+    ) {
+        database.withTransaction {
+            if (entry.id == 0L) {
+                shopUdharDao.insertShopUdhar(entry.toEntity())
+                if (entry.type == ShopUdharType.PAID && autoRecordExpense && entry.amountPaise > 0L) {
+                    val expenseNote = buildShopPaymentExpenseNote(entry)
+                    transactionDao.insertTransaction(
+                        FamilyTransaction(
+                            id = 0L,
+                            type = TransactionType.EXPENSE,
+                            amountPaise = entry.amountPaise,
+                            category = HouseholdCategory.UDHAR_SHOP,
+                            paymentMode = paymentMode,
+                            year = entry.year,
+                            month = entry.month,
+                            day = entry.day,
+                            dateMillis = entry.dateMillis,
+                            note = expenseNote,
+                            customerName = entry.shopName
+                        ).toEntity()
+                    )
+                }
+            } else {
+                shopUdharDao.updateShopUdhar(entry.toEntity())
+            }
         }
+    }
+
+    private fun buildShopPaymentExpenseNote(entry: ShopUdharEntry): String {
+        val cleanItem = entry.itemName.trim()
+        val cleanNote = entry.note.trim()
+        return buildString {
+            append("Udhar Dukan: ${entry.shopName}")
+            if (cleanItem.isNotBlank() && !cleanItem.equals("Payment Diya", ignoreCase = true)) {
+                append(" · $cleanItem")
+            }
+            if (cleanNote.isNotBlank()) {
+                append(" ($cleanNote)")
+            }
+        }.take(160)
     }
 
     suspend fun deleteShopUdharEntry(id: Long) {

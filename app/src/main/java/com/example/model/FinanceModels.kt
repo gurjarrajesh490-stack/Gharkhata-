@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.QrCode2
@@ -69,6 +70,16 @@ enum class HouseholdCategory(
         icon = Icons.Rounded.Work,
         accentColor = Color(0xFF0E7C5B),
         suggestedNotes = listOf("Monthly Salary", "Bonus", "Reimbursement")
+    ),
+    MILK_SALES_INCOME(
+        id = "MILK_SALES_INCOME",
+        type = TransactionType.INCOME,
+        displayName = "Milk / Doodh Sales",
+        shortName = "Milk Bech",
+        hinglishHint = "Doodh Bikri Kamai",
+        icon = Icons.Rounded.LocalDrink,
+        accentColor = Color(0xFF0D9488),
+        suggestedNotes = listOf("Buffalo milk bill", "Daily doodh kamai", "Monthly milk vasooli")
     ),
     BUSINESS(
         id = "BUSINESS",
@@ -131,6 +142,16 @@ enum class HouseholdCategory(
         icon = Icons.Rounded.LocalCafe,
         accentColor = Color(0xFF0284C7),
         suggestedNotes = listOf("Doodh", "Dahi & Paneer", "Bread & Eggs", "Fruits")
+    ),
+    UDHAR_SHOP(
+        id = "UDHAR_SHOP",
+        type = TransactionType.EXPENSE,
+        displayName = "Udhar Dukan Payment",
+        shortName = "Udhar Dukan",
+        hinglishHint = "Dukan Udhar Chukta",
+        icon = Icons.Rounded.Storefront,
+        accentColor = Color(0xFFB45309),
+        suggestedNotes = listOf("Kirana udhar payment", "Pashu aahar payment", "Dukan hisab clear")
     ),
     RENT_EMI(
         id = "RENT_EMI",

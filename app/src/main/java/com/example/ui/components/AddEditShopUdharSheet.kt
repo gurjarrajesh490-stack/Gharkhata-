@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.model.PaymentMode
 import com.example.model.ShopUdharEntry
+import com.example.model.ShopUdharSummary
 import com.example.model.ShopUdharType
 import com.example.ui.theme.LocalFinancialColors
 import com.example.util.IndianFormatUtils
@@ -91,7 +95,8 @@ fun AddEditShopUdharSheet(
         year: Int,
         month: Int,
         day: Int,
-        note: String
+        note: String,
+        paymentMode: PaymentMode
     ) -> Unit,
     onDelete: (Long) -> Unit
 ) {
@@ -104,6 +109,9 @@ fun AddEditShopUdharSheet(
     }
     var shopName by remember(editingEntry, prefillShopName) {
         mutableStateOf(editingEntry?.shopName ?: prefillShopName)
+    }
+    var shopLocked by remember(editingEntry, prefillShopName) {
+        mutableStateOf(editingEntry == null && prefillShopName.isNotBlank())
     }
     var shopPhone by remember(editingEntry, prefillShopPhone) {
         mutableStateOf(editingEntry?.shopPhone ?: prefillShopPhone)
@@ -129,6 +137,7 @@ fun AddEditShopUdharSheet(
             }
         )
     }
+    var selectedPaymentMode by remember { mutableStateOf(PaymentMode.UPI) }
     var note by remember(editingEntry) { mutableStateOf(editingEntry?.note ?: "") }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -246,40 +255,93 @@ fun AddEditShopUdharSheet(
                 }
             }
 
-            // Shop Name input + quick suggestions
-            OutlinedTextField(
-                value = shopName,
-                onValueChange = {
-                    shopName = it
-                    errorText = null
-                },
-                label = { Text("Dukan / Shop Ka Naam") },
-                placeholder = { Text("e.g. Gupta Kirana, Yadav Pashu Aahar") },
-                leadingIcon = { Icon(Icons.Rounded.Storefront, contentDescription = null) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shop_udhar_name_input")
-            )
-
-            if (knownShopNames.isNotEmpty()) {
-                Row(
+            // Shop Name: Locked banner if already selected from existing shop card, else editable + quick chips
+            if (shopLocked && shopName.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storefront,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Saved Dukan",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = shopName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        TextButton(onClick = { shopLocked = false }) {
+                            Text("Change")
+                        }
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = shopName,
+                    onValueChange = {
+                        shopName = it
+                        errorText = null
+                    },
+                    label = { Text("Dukan / Shop Ka Naam") },
+                    placeholder = { Text("e.g. Gupta Kirana, Yadav Pashu Aahar") },
+                    leadingIcon = { Icon(Icons.Rounded.Storefront, contentDescription = null) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    knownShopNames.take(8).forEach { suggestion ->
-                        ShopQuickChip(
-                            label = suggestion,
-                            selected = shopName.equals(suggestion, ignoreCase = true),
-                            onClick = {
-                                shopName = suggestion
-                                errorText = null
-                            }
+                        .testTag("shop_udhar_name_input")
+                )
+
+                if (knownShopNames.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Pehle se added dukan (1-tap chunein):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            knownShopNames.take(10).forEach { suggestion ->
+                                ShopQuickChip(
+                                    label = suggestion,
+                                    selected = shopName.equals(suggestion, ignoreCase = true),
+                                    onClick = {
+                                        shopName = suggestion
+                                        errorText = null
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -383,6 +445,41 @@ fun AddEditShopUdharSheet(
                 }
             }
 
+            // Payment mode & auto-expense info when recording a new PAID entry
+            if (entryType == ShopUdharType.PAID && editingEntry == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Payment Mode (Kharcha me auto-save hoga)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PaymentMode.entries.forEach { mode ->
+                            ShopQuickChip(
+                                label = mode.shortLabel,
+                                selected = selectedPaymentMode == mode,
+                                onClick = { selectedPaymentMode = mode }
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = financialColors.incomeContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Auto-Kharcha: Ye payment save hote hi apne aap Expense (Udhar Dukan) me add ho jayega.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = financialColors.onIncomeContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
             // Date selector + Optional Phone
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -422,18 +519,20 @@ fun AddEditShopUdharSheet(
                     }
                 }
 
-                OutlinedTextField(
-                    value = shopPhone,
-                    onValueChange = { shopPhone = it },
-                    label = { Text("Phone (Opt)") },
-                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shop_udhar_phone_input")
-                )
+                if (!shopLocked) {
+                    OutlinedTextField(
+                        value = shopPhone,
+                        onValueChange = { shopPhone = it },
+                        label = { Text("Phone (Opt)") },
+                        leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shop_udhar_phone_input")
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -476,7 +575,8 @@ fun AddEditShopUdharSheet(
                             selectedDate.year,
                             selectedDate.month,
                             selectedDate.day,
-                            note.trim()
+                            note.trim(),
+                            selectedPaymentMode
                         )
                     }
                 },
@@ -490,7 +590,7 @@ fun AddEditShopUdharSheet(
                     text = when {
                         editingEntry != null -> "Update Shop Entry"
                         entryType == ShopUdharType.BOUGHT -> "Save Udhar Saman"
-                        else -> "Save Shop Payment"
+                        else -> "Save Payment & Add to Expense"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
@@ -553,6 +653,137 @@ fun AddEditShopUdharSheet(
             }
         )
     }
+}
+
+@Composable
+fun ShopChuktaDialog(
+    summary: ShopUdharSummary,
+    onDismiss: () -> Unit,
+    onConfirmChukta: (paidAmountPaise: Long, paymentMode: PaymentMode, note: String) -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    var amountText by remember(summary.shopName, summary.remainingToPayPaise) {
+        mutableStateOf(IndianFormatUtils.paiseToEditableString(summary.remainingToPayPaise.coerceAtLeast(0L)))
+    }
+    var paymentMode by remember { mutableStateOf(PaymentMode.UPI) }
+    var note by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = financialColors.income,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Udhar Chukta — ${summary.shopName}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Kul Baki: ${IndianFormatUtils.formatInr(summary.remainingToPayPaise)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = financialColors.expense
+                )
+
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = {
+                        amountText = it
+                        errorText = null
+                    },
+                    label = { Text("Chukta Amount (₹)") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shop_chukta_amount_input")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PaymentMode.entries.forEach { mode ->
+                        ShopQuickChip(
+                            label = mode.shortLabel,
+                            selected = paymentMode == mode,
+                            onClick = { paymentMode = mode }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note (Optional)") },
+                    placeholder = { Text("e.g. Full payment done") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = financialColors.incomeContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Paisa dene ke baad ye apne aap Kharcha (Expense → Udhar Dukan) me save ho jayega.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = financialColors.onIncomeContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = financialColors.danger
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val paise = IndianFormatUtils.parseRupeeInputToPaise(amountText)
+                    if (paise == null || paise <= 0L) {
+                        errorText = "Sahi ₹ amount daalein"
+                    } else {
+                        onConfirmChukta(paise, paymentMode, note.trim())
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = financialColors.income,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("confirm_shop_chukta_button")
+            ) {
+                Text("Chukta Karein", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
