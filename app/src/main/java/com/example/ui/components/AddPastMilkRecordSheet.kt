@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,7 +114,7 @@ fun AddPastMilkRecordSheet(
         mutableStateOf(IndianFormatUtils.quantityToEditableString(customer.defaultQuantity))
     }
     var rateText by remember(customer.id) {
-        mutableStateOf(IndianFormatUtils.paiseToEditableString(customer.defaultRatePaise))
+        mutableStateOf(IndianFormatUtils.paiseToEditableString(customer.effectiveDefaultRatePaise()))
     }
     var note by remember(customer.id) { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -148,6 +149,7 @@ fun AddPastMilkRecordSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),

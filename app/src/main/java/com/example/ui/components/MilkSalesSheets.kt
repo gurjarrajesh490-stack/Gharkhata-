@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,10 +26,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
@@ -38,6 +41,8 @@ import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -629,8 +635,10 @@ fun EditDailyMilkSaleSheet(
     customer: MilkCustomer,
     date: YmdDate,
     existingEntry: MilkSaleEntry?,
+    allEntriesForCustomer: List<MilkSaleEntry> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
+        savedDate: YmdDate,
         status: MilkSaleStatus,
         quantity: Double,
         ratePaise: Long,
@@ -644,38 +652,45 @@ fun EditDailyMilkSaleSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val financialColors = LocalFinancialColors.current
 
-    var status by remember(existingEntry) {
-        mutableStateOf(existingEntry?.status ?: MilkSaleStatus.DELIVERED)
+    var selectedDate by remember(customer.id, date) { mutableStateOf(date) }
+    val currentEntry = remember(selectedDate, allEntriesForCustomer, existingEntry, date) {
+        allEntriesForCustomer.firstOrNull {
+            it.year == selectedDate.year && it.month == selectedDate.month && it.day == selectedDate.day
+        } ?: if (selectedDate == date) existingEntry else null
     }
-    var pricingMode by remember(existingEntry, customer) {
-        mutableStateOf(existingEntry?.pricingMode ?: customer.pricingMode)
+
+    var status by remember(selectedDate, currentEntry) {
+        mutableStateOf(currentEntry?.status ?: MilkSaleStatus.DELIVERED)
     }
-    var qtyText by remember(existingEntry, customer) {
+    var pricingMode by remember(selectedDate, currentEntry, customer) {
+        mutableStateOf(currentEntry?.pricingMode ?: customer.pricingMode)
+    }
+    var qtyText by remember(selectedDate, currentEntry, customer) {
         val initQty = when {
-            existingEntry != null && existingEntry.status == MilkSaleStatus.DELIVERED && existingEntry.quantity > 0.0 ->
-                existingEntry.quantity
+            currentEntry != null && currentEntry.status == MilkSaleStatus.DELIVERED && currentEntry.quantity > 0.0 ->
+                currentEntry.quantity
             else -> customer.defaultQuantity
         }
         mutableStateOf(IndianFormatUtils.quantityToEditableString(initQty))
     }
-    var rateText by remember(existingEntry, customer) {
-        val initRate = existingEntry?.ratePaise?.takeIf { it > 0L } ?: customer.effectiveDefaultRatePaise()
+    var rateText by remember(selectedDate, currentEntry, customer) {
+        val initRate = currentEntry?.ratePaise?.takeIf { it > 0L } ?: customer.effectiveDefaultRatePaise()
         mutableStateOf(IndianFormatUtils.paiseToEditableString(initRate))
     }
-    var fatText by remember(existingEntry, customer) {
-        val initFat = existingEntry?.fatValue?.takeIf { it > 0.0 }
+    var fatText by remember(selectedDate, currentEntry, customer) {
+        val initFat = currentEntry?.fatValue?.takeIf { it > 0.0 }
             ?: customer.defaultFat.takeIf { it > 0.0 }
             ?: 8.0
         mutableStateOf(IndianFormatUtils.formatFat(initFat))
     }
-    var ratePerFatText by remember(existingEntry, customer) {
-        val initRpf = existingEntry?.ratePerFatPaise?.takeIf { it > 0L }
+    var ratePerFatText by remember(selectedDate, currentEntry, customer) {
+        val initRpf = currentEntry?.ratePerFatPaise?.takeIf { it > 0L }
             ?: customer.ratePerFatPaise.takeIf { it > 0L }
             ?: 900L
         mutableStateOf(IndianFormatUtils.paiseToEditableString(initRpf))
     }
-    var note by remember(existingEntry) { mutableStateOf(existingEntry?.note ?: "") }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var note by remember(selectedDate, currentEntry) { mutableStateOf(currentEntry?.note ?: "") }
+    var errorText by remember(selectedDate) { mutableStateOf<String?>(null) }
 
     val parsedQty = IndianFormatUtils.parseQuantityInput(qtyText) ?: 0.0
     val parsedFat = IndianFormatUtils.parseFatInput(fatText) ?: 0.0
@@ -690,7 +705,12 @@ fun EditDailyMilkSaleSheet(
     } else {
         IndianFormatUtils.computeSaleAmountPaise(parsedQty, effectiveRate)
     }
-    val dateLabel = IndianFormatUtils.formatFullDate(date.year, date.month, date.day)
+    val shortDateLabel = IndianFormatUtils.formatShortDate(selectedDate.year, selectedDate.month, selectedDate.day)
+    val savedSummaryForDate = when {
+        currentEntry == null -> "Is date par koi entry nahi hai"
+        currentEntry.status == MilkSaleStatus.ABSENT -> "Abhi save: Absent (₹0)"
+        else -> "Abhi save: ${IndianFormatUtils.formatQty(currentEntry.quantity, currentEntry.unitLabel)} × ${IndianFormatUtils.formatInr(currentEntry.ratePaise)} (${IndianFormatUtils.formatInr(currentEntry.totalAmountPaise)})"
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -701,23 +721,41 @@ fun EditDailyMilkSaleSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column {
-                Text(
-                    text = customer.customerName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${customer.itemName} · $dateLabel",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = customer.customerName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${customer.itemName} · Regular ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} @ ${IndianFormatUtils.formatInr(customer.effectiveDefaultRatePaise())}/${customer.unitLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                }
             }
+
+            DailyMilkDateSelectorCard(
+                selectedDate = selectedDate,
+                savedSummaryText = savedSummaryForDate,
+                helperHint = "Sirf $shortDateLabel ka doodh badlega — roj ka regular ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} same rahega.",
+                onDateChange = { selectedDate = it },
+                testTagPrefix = "milk_sale_edit_date"
+            )
 
             // Delivered vs Absent toggle
             Row(
@@ -977,6 +1015,7 @@ fun EditDailyMilkSaleSheet(
                 onClick = {
                     if (status == MilkSaleStatus.ABSENT) {
                         onSave(
+                            selectedDate,
                             MilkSaleStatus.ABSENT,
                             0.0,
                             effectiveRate.takeIf { it > 0L } ?: customer.effectiveDefaultRatePaise(),
@@ -996,6 +1035,7 @@ fun EditDailyMilkSaleSheet(
                                 f == null || f <= 0.0 -> errorText = "Sahi Fat daalein"
                                 rpf == null || rpf <= 0L -> errorText = "Sahi 1 Fat ka ₹ rate daalein"
                                 else -> onSave(
+                                    selectedDate,
                                     MilkSaleStatus.DELIVERED,
                                     q,
                                     IndianFormatUtils.computeFatRatePerUnitPaise(f, rpf),
@@ -1011,6 +1051,7 @@ fun EditDailyMilkSaleSheet(
                                 errorText = "Sahi rate daalein"
                             } else {
                                 onSave(
+                                    selectedDate,
                                     MilkSaleStatus.DELIVERED,
                                     q,
                                     r,
@@ -1030,18 +1071,18 @@ fun EditDailyMilkSaleSheet(
                     .testTag("save_daily_milk_sale_button")
             ) {
                 Text(
-                    text = if (status == MilkSaleStatus.ABSENT) "Save Absent" else "Save Entry",
+                    text = if (status == MilkSaleStatus.ABSENT) "Save Absent ($shortDateLabel)" else "Save ($shortDateLabel)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            if (existingEntry != null && onResetToPending != null) {
+            if (currentEntry != null && onResetToPending != null) {
                 TextButton(
-                    onClick = { onResetToPending(existingEntry.id) },
+                    onClick = { onResetToPending(currentEntry.id) },
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
-                    Text("Reset to Pending", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Reset $shortDateLabel to Pending", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1313,11 +1354,19 @@ fun CustomerMonthlyMilkBillSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Date-wise Record (${summary.entries.size} days)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Date-wise Record (${summary.entries.size} days)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Kisi bhi date par tap karke Qty/Rate update karein",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(100.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1396,17 +1445,189 @@ fun CustomerMonthlyMilkBillSheet(
                                         color = if (isAbsent) financialColors.danger else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = if (isAbsent) "Absent" else IndianFormatUtils.formatInr(entry.totalAmountPaise),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isAbsent) financialColors.danger else financialColors.income
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (isAbsent) "Absent" else IndianFormatUtils.formatInr(entry.totalAmountPaise),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isAbsent) financialColors.danger else financialColors.income
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit date entry",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DailyMilkDateSelectorCard(
+    selectedDate: YmdDate,
+    savedSummaryText: String,
+    helperHint: String,
+    onDateChange: (YmdDate) -> Unit,
+    testTagPrefix: String
+) {
+    val financialColors = LocalFinancialColors.current
+    val today = remember { IndianFormatUtils.todayYmd() }
+    val yesterday = remember { IndianFormatUtils.yesterdayYmd() }
+    val dayBefore = remember { IndianFormatUtils.stepYmd(today, -2) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { onDateChange(IndianFormatUtils.stepYmd(selectedDate, -1)) },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("${testTagPrefix}_prev")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Previous day"
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showDatePicker = true }
+                        .testTag("${testTagPrefix}_picker")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = "Select date",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = IndianFormatUtils.formatFullDate(
+                                selectedDate.year,
+                                selectedDate.month,
+                                selectedDate.day
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { onDateChange(IndianFormatUtils.stepYmd(selectedDate, 1)) },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("${testTagPrefix}_next")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Next day"
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QuickSelectChip(
+                    label = "Aaj (${IndianFormatUtils.formatShortDate(today.year, today.month, today.day)})",
+                    selected = selectedDate == today,
+                    onClick = { onDateChange(today) }
+                )
+                QuickSelectChip(
+                    label = "Kal (${IndianFormatUtils.formatShortDate(yesterday.year, yesterday.month, yesterday.day)})",
+                    selected = selectedDate == yesterday,
+                    onClick = { onDateChange(yesterday) }
+                )
+                QuickSelectChip(
+                    label = IndianFormatUtils.formatShortDate(dayBefore.year, dayBefore.month, dayBefore.day),
+                    selected = selectedDate == dayBefore,
+                    onClick = { onDateChange(dayBefore) }
+                )
+            }
+
+            Text(
+                text = savedSummaryText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = helperHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (showDatePicker) {
+        val initialMillis = IndianFormatUtils.ymdToUtcMillis(
+            selectedDate.year,
+            selectedDate.month,
+            selectedDate.day
+        )
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDateChange(IndianFormatUtils.utcMillisToYmd(millis))
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }

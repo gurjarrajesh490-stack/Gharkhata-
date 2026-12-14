@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
@@ -605,8 +606,10 @@ fun EditDailyMilkPurchaseSheet(
     plan: MilkPurchasePlan,
     date: YmdDate,
     existingEntry: MilkPurchaseEntry?,
+    allEntriesForPlan: List<MilkPurchaseEntry> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (
+        savedDate: YmdDate,
         status: MilkSaleStatus,
         quantity: Double,
         ratePaise: Long,
@@ -620,45 +623,52 @@ fun EditDailyMilkPurchaseSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val financialColors = LocalFinancialColors.current
 
-    var status by remember(existingEntry) {
-        mutableStateOf(existingEntry?.status ?: MilkSaleStatus.DELIVERED)
+    var selectedDate by remember(plan.id, date) { mutableStateOf(date) }
+    val currentEntry = remember(selectedDate, allEntriesForPlan, existingEntry, date) {
+        allEntriesForPlan.firstOrNull {
+            it.year == selectedDate.year && it.month == selectedDate.month && it.day == selectedDate.day
+        } ?: if (selectedDate == date) existingEntry else null
     }
-    var pricingMode by remember(existingEntry, plan) {
-        mutableStateOf(existingEntry?.pricingMode ?: plan.pricingMode)
+
+    var status by remember(selectedDate, currentEntry) {
+        mutableStateOf(currentEntry?.status ?: MilkSaleStatus.DELIVERED)
     }
-    var qtyText by remember(existingEntry, plan) {
-        val initialQty = if (existingEntry != null && existingEntry.status == MilkSaleStatus.DELIVERED && existingEntry.quantity > 0.0) {
-            existingEntry.quantity
+    var pricingMode by remember(selectedDate, currentEntry, plan) {
+        mutableStateOf(currentEntry?.pricingMode ?: plan.pricingMode)
+    }
+    var qtyText by remember(selectedDate, currentEntry, plan) {
+        val initialQty = if (currentEntry != null && currentEntry.status == MilkSaleStatus.DELIVERED && currentEntry.quantity > 0.0) {
+            currentEntry.quantity
         } else {
             plan.defaultQuantity
         }
         mutableStateOf(IndianFormatUtils.quantityToEditableString(initialQty))
     }
-    var rateText by remember(existingEntry, plan) {
-        val initialRate = if (existingEntry != null && existingEntry.ratePaise > 0L) {
-            existingEntry.ratePaise
+    var rateText by remember(selectedDate, currentEntry, plan) {
+        val initialRate = if (currentEntry != null && currentEntry.ratePaise > 0L) {
+            currentEntry.ratePaise
         } else {
             plan.effectiveDefaultRatePaise()
         }
         mutableStateOf(IndianFormatUtils.paiseToEditableString(initialRate))
     }
-    var fatText by remember(existingEntry, plan) {
-        val initialFat = existingEntry?.fatValue?.takeIf { it > 0.0 }
+    var fatText by remember(selectedDate, currentEntry, plan) {
+        val initialFat = currentEntry?.fatValue?.takeIf { it > 0.0 }
             ?: plan.defaultFat.takeIf { it > 0.0 }
             ?: 8.0
         mutableStateOf(IndianFormatUtils.formatFat(initialFat))
     }
-    var ratePerFatText by remember(existingEntry, plan) {
-        val initialRpf = existingEntry?.ratePerFatPaise?.takeIf { it > 0L }
+    var ratePerFatText by remember(selectedDate, currentEntry, plan) {
+        val initialRpf = currentEntry?.ratePerFatPaise?.takeIf { it > 0L }
             ?: plan.ratePerFatPaise.takeIf { it > 0L }
             ?: 900L
         mutableStateOf(IndianFormatUtils.paiseToEditableString(initialRpf))
     }
-    var paymentMode by remember(existingEntry, plan) {
-        mutableStateOf(existingEntry?.paymentMode ?: plan.paymentMode)
+    var paymentMode by remember(selectedDate, currentEntry, plan) {
+        mutableStateOf(currentEntry?.paymentMode ?: plan.paymentMode)
     }
-    var note by remember(existingEntry) {
-        mutableStateOf(existingEntry?.note ?: "")
+    var note by remember(selectedDate, currentEntry) {
+        mutableStateOf(currentEntry?.note ?: "")
     }
 
     val parsedQty = IndianFormatUtils.parseQuantityInput(qtyText)
@@ -676,7 +686,12 @@ fun EditDailyMilkPurchaseSheet(
     } else 0L
 
     val canSave = status == MilkSaleStatus.ABSENT || (parsedQty != null && effectiveRate != null && effectiveRate > 0L)
-    val dateLabel = IndianFormatUtils.formatFullDate(date.year, date.month, date.day)
+    val shortDateLabel = IndianFormatUtils.formatShortDate(selectedDate.year, selectedDate.month, selectedDate.day)
+    val savedSummaryForDate = when {
+        currentEntry == null -> "Is date par koi entry nahi hai"
+        currentEntry.status == MilkSaleStatus.ABSENT -> "Abhi save: Absent (₹0)"
+        else -> "Abhi save: ${IndianFormatUtils.formatQty(currentEntry.quantity, currentEntry.unitLabel)} × ${IndianFormatUtils.formatInr(currentEntry.ratePaise)} (${IndianFormatUtils.formatInr(currentEntry.totalAmountPaise)})"
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -704,7 +719,7 @@ fun EditDailyMilkPurchaseSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${plan.itemName} · $dateLabel",
+                        text = "${plan.itemName} · Regular ${IndianFormatUtils.formatQty(plan.defaultQuantity, plan.unitLabel)} @ ${IndianFormatUtils.formatInr(plan.effectiveDefaultRatePaise())}/${plan.unitLabel}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -713,6 +728,14 @@ fun EditDailyMilkPurchaseSheet(
                     Icon(Icons.Rounded.Close, contentDescription = "Close")
                 }
             }
+
+            DailyMilkDateSelectorCard(
+                selectedDate = selectedDate,
+                savedSummaryText = savedSummaryForDate,
+                helperHint = "Sirf $shortDateLabel ka doodh badlega — roj ka regular ${IndianFormatUtils.formatQty(plan.defaultQuantity, plan.unitLabel)} same rahega.",
+                onDateChange = { selectedDate = it },
+                testTagPrefix = "milk_purchase_edit_date"
+            )
 
             // Present vs Absent toggle
             Row(
@@ -849,7 +872,7 @@ fun EditDailyMilkPurchaseSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(0.5, 1.0, 1.5, 2.0, 2.5, 3.0).forEach { q ->
+                    listOf(0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0).forEach { q ->
                         val label = IndianFormatUtils.formatQty(q, plan.unitLabel)
                         Surface(
                             shape = RoundedCornerShape(100.dp),
@@ -955,6 +978,7 @@ fun EditDailyMilkPurchaseSheet(
                 onClick = {
                     if (status == MilkSaleStatus.ABSENT) {
                         onSave(
+                            selectedDate,
                             MilkSaleStatus.ABSENT,
                             0.0,
                             effectiveRate ?: plan.effectiveDefaultRatePaise(),
@@ -968,6 +992,7 @@ fun EditDailyMilkPurchaseSheet(
                         val q = parsedQty ?: return@Button
                         val r = effectiveRate ?: return@Button
                         onSave(
+                            selectedDate,
                             MilkSaleStatus.DELIVERED,
                             q,
                             r,
@@ -987,7 +1012,7 @@ fun EditDailyMilkPurchaseSheet(
                     .testTag("save_daily_milk_purchase_button")
             ) {
                 Text(
-                    text = if (status == MilkSaleStatus.ABSENT) "Mark Absent (₹0)" else "Save & Update Udhar",
+                    text = if (status == MilkSaleStatus.ABSENT) "Mark Absent ($shortDateLabel)" else "Save ($shortDateLabel) & Update Udhar",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -1245,11 +1270,18 @@ fun VendorMonthlyMilkPurchaseBillSheet(
 
             HorizontalDivider()
 
-            Text(
-                text = "Date-wise Kharid (${summary.entries.size} days)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Column {
+                Text(
+                    text = "Date-wise Kharid (${summary.entries.size} days)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Kisi bhi date par tap karke Qty/Rate update karein",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             if (summary.entries.isEmpty()) {
                 Text(
@@ -1300,12 +1332,23 @@ fun VendorMonthlyMilkPurchaseBillSheet(
                                         color = if (isAbsent) financialColors.danger else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = if (isAbsent) "Absent" else IndianFormatUtils.formatInr(entry.totalAmountPaise),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isAbsent) financialColors.danger else financialColors.expense
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (isAbsent) "Absent" else IndianFormatUtils.formatInr(entry.totalAmountPaise),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isAbsent) financialColors.danger else financialColors.expense
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit date entry",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }

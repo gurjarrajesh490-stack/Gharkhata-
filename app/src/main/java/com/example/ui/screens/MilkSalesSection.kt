@@ -107,17 +107,12 @@ fun MilkSalesView(
     val today = IndianFormatUtils.todayYmd()
     val isToday = selectedDate == today
 
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 4.dp,
-            bottom = 104.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "milk_date_bar") {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
             MilkDateHeaderBar(
                 selectedDate = selectedDate,
                 isToday = isToday,
@@ -127,6 +122,19 @@ fun MilkSalesView(
                 onJumpToday = onJumpToToday
             )
         }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 6.dp,
+                bottom = 104.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
 
         item(key = "milk_hero_summary") {
             MilkSalesHeroCard(
@@ -328,6 +336,7 @@ fun MilkSalesView(
             items(items = uiState.dailyMilkRows, key = { it.customer.id }) { row ->
                 MilkCustomerDailyCard(
                     row = row,
+                    selectedDate = selectedDate,
                     monthShortLabel = IndianFormatUtils.monthShortName(selectedDate.month),
                     onMarkSame = { onMarkSame(row.customer) },
                     onMarkAbsent = { onMarkAbsent(row.customer) },
@@ -339,6 +348,7 @@ fun MilkSalesView(
                     onReceivePayment = { onSettleCustomerMilkUdhar(row.customer, row.udharRemainingPaise) }
                 )
             }
+        }
         }
     }
 
@@ -735,6 +745,7 @@ private fun MilkFilterChip(
 @Composable
 private fun MilkCustomerDailyCard(
     row: DailyMilkCustomerRow,
+    selectedDate: YmdDate,
     monthShortLabel: String,
     onMarkSame: () -> Unit,
     onMarkAbsent: () -> Unit,
@@ -748,6 +759,11 @@ private fun MilkCustomerDailyCard(
     val financialColors = LocalFinancialColors.current
     val customer = row.customer
     val entry = row.entryForDate
+    val shortDateLabel = IndianFormatUtils.formatShortDate(
+        selectedDate.year,
+        selectedDate.month,
+        selectedDate.day
+    )
     val isDelivered = entry?.status == MilkSaleStatus.DELIVERED
     val isAbsent = entry?.status == MilkSaleStatus.ABSENT
     val effectiveDefaultRate = customer.effectiveDefaultRatePaise()
@@ -895,15 +911,15 @@ private fun MilkCustomerDailyCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         val statusTitle = when {
-                            isAbsent -> "Absent · Aaj nahi lekar gaye"
+                            isAbsent -> "$shortDateLabel · Absent · Nahi lekar gaye"
                             isDelivered && entry.isAutoAdded ->
-                                "Auto Saved ✓ · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
+                                "$shortDateLabel · Auto Saved ✓ · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             isDelivered && row.isSameAsDefault ->
-                                "Same Saved · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
+                                "$shortDateLabel · Same Saved · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             isDelivered ->
-                                "Updated · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
+                                "$shortDateLabel · Updated · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             else ->
-                                "Same: ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(effectiveDefaultRate)} (Pending)"
+                                "$shortDateLabel · Same: ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(effectiveDefaultRate)} (Pending)"
                         }
                         Text(
                             text = statusTitle,

@@ -71,6 +71,7 @@ import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
 import com.example.model.MilkCustomer
 import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPricingMode
 import com.example.model.MilkPurchaseEntry
 import com.example.model.MilkPurchasePlan
 import com.example.model.MilkSaleEntry
@@ -1111,13 +1112,14 @@ fun GharKhataApp(
                 customer = customer,
                 date = date,
                 existingEntry = existingEntry,
+                allEntriesForCustomer = uiState.allMilkSaleEntries.filter { it.customerId == customer.id },
                 onDismiss = { editingDailyMilkTarget = null },
-                onSave = { status, qty, ratePaise, note, pricingMode, fatValue, ratePerFatPaise ->
+                onSave = { savedDate, status, qty, ratePaise, note, pricingMode, fatValue, ratePerFatPaise ->
                     viewModel.saveCustomMilkSale(
                         customer = customer,
-                        year = date.year,
-                        month = date.month,
-                        day = date.day,
+                        year = savedDate.year,
+                        month = savedDate.month,
+                        day = savedDate.day,
                         status = status,
                         quantity = qty,
                         ratePaise = ratePaise,
@@ -1126,6 +1128,7 @@ fun GharKhataApp(
                         fatValue = fatValue,
                         ratePerFatPaise = ratePerFatPaise
                     )
+                    viewModel.setMilkSelectedDate(savedDate)
                     editingDailyMilkTarget = null
                 },
                 onResetToPending = { entryId ->
@@ -1208,8 +1211,12 @@ fun GharKhataApp(
                         status = status,
                         quantity = qty,
                         ratePaise = ratePaise,
-                        note = note
+                        note = note,
+                        pricingMode = MilkPricingMode.FIXED,
+                        fatValue = 0.0,
+                        ratePerFatPaise = 0L
                     )
+                    viewModel.setMilkSelectedDate(date)
                     pastRecordMilkCustomer = null
                 }
             )
@@ -1305,13 +1312,14 @@ fun GharKhataApp(
                 plan = plan,
                 date = date,
                 existingEntry = existingEntry,
+                allEntriesForPlan = uiState.allMilkPurchaseEntries.filter { it.planId == plan.id },
                 onDismiss = { editingDailyMilkPurchaseTarget = null },
-                onSave = { status, qty, ratePaise, paymentMode, note, pricingMode, fatValue, ratePerFatPaise ->
+                onSave = { savedDate, status, qty, ratePaise, paymentMode, note, pricingMode, fatValue, ratePerFatPaise ->
                     viewModel.saveCustomMilkPurchase(
                         plan = plan,
-                        year = date.year,
-                        month = date.month,
-                        day = date.day,
+                        year = savedDate.year,
+                        month = savedDate.month,
+                        day = savedDate.day,
                         status = status,
                         quantity = qty,
                         ratePaise = ratePaise,
@@ -1321,6 +1329,7 @@ fun GharKhataApp(
                         fatValue = fatValue,
                         ratePerFatPaise = ratePerFatPaise
                     )
+                    viewModel.setMilkPurchaseDate(savedDate)
                     editingDailyMilkPurchaseTarget = null
                 }
             )

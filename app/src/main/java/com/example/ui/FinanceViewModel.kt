@@ -974,12 +974,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 ratePerFatPaise = ratePerFatPaise,
                 note = note
             )
+            val dateTag = IndianFormatUtils.formatShortDate(year, month, day)
             if (status == MilkSaleStatus.ABSENT) {
-                _events.emit("${customer.customerName}: Absent saved")
+                _events.emit("${customer.customerName} ($dateTag): Absent saved")
             } else {
                 val totalPaise = IndianFormatUtils.computeSaleAmountPaise(quantity, effectiveRate)
                 _events.emit(
-                    "${customer.customerName}: ${IndianFormatUtils.formatQty(quantity, customer.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) saved"
+                    "${customer.customerName} ($dateTag): ${IndianFormatUtils.formatQty(quantity, customer.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) saved"
                 )
             }
         }
@@ -1455,11 +1456,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 paymentMode = paymentMode,
                 note = note
             )
+            val dateTag = IndianFormatUtils.formatShortDate(year, month, day)
             val msg = if (status == MilkSaleStatus.ABSENT) {
-                "${plan.vendorName}: Absent · Udhar me ₹0"
+                "${plan.vendorName} ($dateTag): Absent · Udhar me ₹0"
             } else {
                 val totalPaise = IndianFormatUtils.computeSaleAmountPaise(quantity, effectiveRate)
-                "${plan.vendorName}: ${IndianFormatUtils.formatQty(quantity, plan.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) · Udhar updated"
+                "${plan.vendorName} ($dateTag): ${IndianFormatUtils.formatQty(quantity, plan.unitLabel)} (${IndianFormatUtils.formatInr(totalPaise)}) · Udhar updated"
             }
             _events.emit(msg)
         }

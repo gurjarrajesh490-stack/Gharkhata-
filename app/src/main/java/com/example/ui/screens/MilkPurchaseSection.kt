@@ -96,17 +96,12 @@ fun MilkPurchaseView(
     val today = IndianFormatUtils.todayYmd()
     val isToday = selectedDate == today
 
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 4.dp,
-            bottom = 104.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item(key = "purchase_date_bar") {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
             MilkPurchaseDateBar(
                 selectedDate = selectedDate,
                 isToday = isToday,
@@ -116,6 +111,19 @@ fun MilkPurchaseView(
                 onJumpToday = onJumpToToday
             )
         }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 6.dp,
+                bottom = 104.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
 
         item(key = "purchase_hero_card") {
             MilkPurchaseHeroCard(
@@ -180,6 +188,7 @@ fun MilkPurchaseView(
                     onChukta = { onSettleVendorMilkUdhar(row.plan, row.udharRemainingPaise) }
                 )
             }
+        }
         }
     }
 
@@ -625,10 +634,18 @@ private fun MilkPurchasePlanCard(
             }
 
             // Selected day status strip
+            val shortDateLabel = IndianFormatUtils.formatShortDate(
+                selectedDate.year,
+                selectedDate.month,
+                selectedDate.day
+            )
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = statusBg,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onEditDay)
             ) {
                 Row(
                     modifier = Modifier
@@ -640,15 +657,15 @@ private fun MilkPurchasePlanCard(
                     Column(modifier = Modifier.weight(1f)) {
                         val statusTitle = when {
                             isDelivered && entry?.isAutoAdded == true ->
-                                "Auto Udhar Saved ✓"
+                                "$shortDateLabel · Auto Udhar Saved ✓"
                             isDelivered && row.isSameAsDefault ->
-                                "Liya (Regular) ✓"
+                                "$shortDateLabel · Liya (Regular) ✓"
                             isDelivered ->
-                                "Updated ✓"
+                                "$shortDateLabel · Updated ✓"
                             isAbsent ->
-                                "Absent (Nahi Liya)"
+                                "$shortDateLabel · Absent (Nahi Liya)"
                             else ->
-                                "Abhi Entry Nahi"
+                                "$shortDateLabel · Abhi Entry Nahi"
                         }
                         val statusSub = when {
                             isDelivered && entry != null -> buildString {
