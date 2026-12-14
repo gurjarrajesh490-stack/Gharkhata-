@@ -74,11 +74,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.DailyMilkCustomerRow
+import com.example.model.DailyMilkPurchaseRow
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
+import com.example.model.HouseholdCategory
 import com.example.model.MilkCustomer
 import com.example.model.MilkDailyFilter
+import com.example.model.MilkPurchasePlan
+import com.example.model.MilkSubTab
 import com.example.model.NextDayPlanItem
 import com.example.model.PeriodMode
 import com.example.model.TransactionType
@@ -121,8 +125,23 @@ fun DashboardScreen(
     onEditDailyMilkSale: (DailyMilkCustomerRow) -> Unit,
     onOpenMilkCustomerBill: (MilkCustomer) -> Unit,
     onOpenMilkPastRecord: (MilkCustomer) -> Unit,
+    onShareMilkCustomerExcel: (MilkCustomer) -> Unit,
+    onSettleMilkCustomerUdhar: (MilkCustomer, Long) -> Unit,
     onMarkAllMilkPendingSame: () -> Unit,
     onShareDailyMilkRegister: () -> Unit,
+    onSelectMilkSubTab: (MilkSubTab) -> Unit,
+    onStepMilkPurchaseDate: (Int) -> Unit,
+    onSelectMilkPurchaseDate: (YmdDate) -> Unit,
+    onJumpMilkPurchaseToday: () -> Unit,
+    onAddMilkPurchasePlanClick: () -> Unit,
+    onEditMilkPurchasePlanClick: (MilkPurchasePlan) -> Unit,
+    onMarkMilkPurchaseSame: (MilkPurchasePlan) -> Unit,
+    onMarkMilkPurchaseAbsent: (MilkPurchasePlan) -> Unit,
+    onEditDailyMilkPurchase: (DailyMilkPurchaseRow) -> Unit,
+    onOpenMilkVendorBill: (MilkPurchasePlan) -> Unit,
+    onShareMilkVendorExcel: (MilkPurchasePlan) -> Unit,
+    onSettleMilkVendorUdhar: (MilkPurchasePlan, Long) -> Unit,
+    onShareDailyMilkPurchase: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
@@ -166,24 +185,50 @@ fun DashboardScreen(
 
         when (uiState.homeSubTab) {
             HomeSubTab.MILK_SALES -> {
-                MilkSalesView(
-                    uiState = uiState,
-                    onStepDate = onStepMilkDate,
-                    onSelectDate = onSelectMilkDate,
-                    onJumpToToday = onJumpMilkToday,
-                    onFilterChange = onMilkFilterChange,
-                    onSearchQueryChange = onMilkSearchQueryChange,
-                    onAddCustomerClick = onAddMilkCustomerClick,
-                    onEditCustomerClick = onEditMilkCustomerClick,
-                    onMarkSame = onMarkMilkSame,
-                    onMarkAbsent = onMarkMilkAbsent,
-                    onEditDailySale = onEditDailyMilkSale,
-                    onOpenCustomerBill = onOpenMilkCustomerBill,
-                    onOpenPastRecord = onOpenMilkPastRecord,
-                    onMarkAllPendingSame = onMarkAllMilkPendingSame,
-                    onShareDailyRegister = onShareDailyMilkRegister,
-                    modifier = Modifier.weight(1f)
+                MilkSubTabSwitcher(
+                    selectedSubTab = uiState.milkSubTab,
+                    purchasePlanCount = uiState.milkPurchasePlans.size,
+                    onSelect = onSelectMilkSubTab
                 )
+                if (uiState.milkSubTab == MilkSubTab.PURCHASE) {
+                    MilkPurchaseView(
+                        uiState = uiState,
+                        onStepDate = onStepMilkPurchaseDate,
+                        onSelectDate = onSelectMilkPurchaseDate,
+                        onJumpToToday = onJumpMilkPurchaseToday,
+                        onAddPlanClick = onAddMilkPurchasePlanClick,
+                        onEditPlanClick = onEditMilkPurchasePlanClick,
+                        onMarkSame = onMarkMilkPurchaseSame,
+                        onMarkAbsent = onMarkMilkPurchaseAbsent,
+                        onEditDailyPurchase = onEditDailyMilkPurchase,
+                        onOpenVendorBill = onOpenMilkVendorBill,
+                        onShareVendorExcel = onShareMilkVendorExcel,
+                        onSettleVendorMilkUdhar = onSettleMilkVendorUdhar,
+                        onShareDailyPurchase = onShareDailyMilkPurchase,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    MilkSalesView(
+                        uiState = uiState,
+                        onStepDate = onStepMilkDate,
+                        onSelectDate = onSelectMilkDate,
+                        onJumpToToday = onJumpMilkToday,
+                        onFilterChange = onMilkFilterChange,
+                        onSearchQueryChange = onMilkSearchQueryChange,
+                        onAddCustomerClick = onAddMilkCustomerClick,
+                        onEditCustomerClick = onEditMilkCustomerClick,
+                        onMarkSame = onMarkMilkSame,
+                        onMarkAbsent = onMarkMilkAbsent,
+                        onEditDailySale = onEditDailyMilkSale,
+                        onOpenCustomerBill = onOpenMilkCustomerBill,
+                        onOpenPastRecord = onOpenMilkPastRecord,
+                        onShareCustomerExcel = onShareMilkCustomerExcel,
+                        onSettleCustomerMilkUdhar = onSettleMilkCustomerUdhar,
+                        onMarkAllPendingSame = onMarkAllMilkPendingSame,
+                        onShareDailyRegister = onShareDailyMilkRegister,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             HomeSubTab.NEXT_DAY_PLAN -> {
@@ -1237,9 +1282,26 @@ private fun TransactionRowCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
+            val isShopPayment = transaction.category == HouseholdCategory.UDHAR_SHOP
+            val displayTitle = when {
+                isShopPayment && transaction.customerName.isNotBlank() &&
+                    (transaction.note.isBlank() || transaction.note.startsWith("Udhar Dukan:", ignoreCase = true)) ->
+                    transaction.customerName
+                isShopPayment ->
+                    transaction.note
+                        .removePrefix("Udhar Dukan:")
+                        .removePrefix("udhar dukan:")
+                        .trim()
+                        .ifBlank { transaction.customerName.ifBlank { "Dukan Payment" } }
+                else -> transaction.note.ifBlank { transaction.category.displayName }
+            }
+            val displayCategoryLabel = if (isShopPayment) "Dukan" else transaction.category.shortName
+            val showCustomerChip = transaction.customerName.isNotBlank() &&
+                !displayTitle.contains(transaction.customerName, ignoreCase = true)
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = transaction.note.ifBlank { transaction.category.displayName },
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1252,7 +1314,7 @@ private fun TransactionRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = transaction.category.shortName,
+                        text = displayCategoryLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1274,7 +1336,7 @@ private fun TransactionRowCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                    if (transaction.customerName.isNotBlank()) {
+                    if (showCustomerChip) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
@@ -1401,3 +1463,90 @@ private fun EmptyLedgerCard(
         }
     }
 }
+
+@Composable
+private fun MilkSubTabSwitcher(
+    selectedSubTab: MilkSubTab,
+    purchasePlanCount: Int,
+    onSelect: (MilkSubTab) -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val salesSelected = selectedSubTab == MilkSubTab.SALES
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (salesSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (salesSelected) MaterialTheme.colorScheme.primary else financialColors.cardBorder
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelect(MilkSubTab.SALES) }
+                .testTag("milk_subtab_sales")
+        ) {
+            Text(
+                text = "Doodh Bech",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (salesSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (salesSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+            )
+        }
+
+        val purchaseSelected = selectedSubTab == MilkSubTab.PURCHASE
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (purchaseSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (purchaseSelected) MaterialTheme.colorScheme.primary else financialColors.cardBorder
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { onSelect(MilkSubTab.PURCHASE) }
+                .testTag("milk_subtab_purchase")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Doodh Kharid",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (purchaseSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (purchaseSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (purchasePlanCount > 0) {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = if (purchaseSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = purchasePlanCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (purchaseSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

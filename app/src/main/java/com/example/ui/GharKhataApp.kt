@@ -66,10 +66,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AppTab
+import com.example.model.CustomerMonthlyMilkSummary
 import com.example.model.FamilyTransaction
 import com.example.model.HomeSubTab
 import com.example.model.MilkCustomer
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPurchaseEntry
+import com.example.model.MilkPurchasePlan
 import com.example.model.MilkSaleEntry
+import com.example.model.MilkSubTab
 import com.example.model.NextDayPlanItem
 import com.example.model.PaymentMode
 import com.example.model.PeriodMode
@@ -79,7 +84,9 @@ import com.example.model.ShopUdharType
 import com.example.model.UdharEntry
 import com.example.model.UdharSubTab
 import com.example.model.UdharType
+import com.example.model.VendorMonthlyMilkPurchaseSummary
 import com.example.ui.components.AddEditMilkCustomerSheet
+import com.example.ui.components.AddEditMilkPurchasePlanSheet
 import com.example.ui.components.AddEditNextDayPlanSheet
 import com.example.ui.components.AddEditShopUdharSheet
 import com.example.ui.components.AddEditTransactionSheet
@@ -87,15 +94,19 @@ import com.example.ui.components.AddEditUdharSheet
 import com.example.ui.components.AddPastMilkRecordSheet
 import com.example.ui.components.ConfirmPurchasePaymentSheet
 import com.example.ui.components.CustomerMonthlyMilkBillSheet
+import com.example.ui.components.EditDailyMilkPurchaseSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
+import com.example.ui.components.MilkSettleDialog
 import com.example.ui.components.ShareKharchaSelectorSheet
 import com.example.ui.components.ShopChuktaDialog
+import com.example.ui.components.VendorMonthlyMilkPurchaseBillSheet
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DataSettingsScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.UdharScreen
 import com.example.ui.theme.GharKhataTheme
+import com.example.util.ExcelShareHelper
 import com.example.util.IndianFormatUtils
 import com.example.util.PaymentNotificationHelper
 import com.example.util.WhatsAppHelper
@@ -109,6 +120,13 @@ private data class PendingNotificationPayment(
     val amountPaise: Long,
     val paymentMode: PaymentMode,
     val note: String
+)
+
+private data class MilkSettleTarget(
+    val direction: MilkPaymentDirection,
+    val partyId: Long,
+    val partyName: String,
+    val remainingPaise: Long
 )
 
 private data class NavDestination(
@@ -189,6 +207,12 @@ fun GharKhataApp(
     var billMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
     var pastRecordMilkCustomer by remember { mutableStateOf<MilkCustomer?>(null) }
 
+    var showMilkPurchasePlanSheet by remember { mutableStateOf(false) }
+    var editingMilkPurchasePlan by remember { mutableStateOf<MilkPurchasePlan?>(null) }
+    var editingDailyMilkPurchaseTarget by remember { mutableStateOf<Triple<MilkPurchasePlan, YmdDate, MilkPurchaseEntry?>?>(null) }
+    var billMilkVendorPlan by remember { mutableStateOf<MilkPurchasePlan?>(null) }
+    var settleMilkTarget by remember { mutableStateOf<MilkSettleTarget?>(null) }
+
     var showShopUdharSheet by remember { mutableStateOf(false) }
     var editingShopUdhar by remember { mutableStateOf<ShopUdharEntry?>(null) }
     var prefillShopName by remember { mutableStateOf("") }
@@ -258,6 +282,60 @@ fun GharKhataApp(
         prefillShopPhone = phone
         prefillShopType = type
         showShopUdharSheet = true
+    }
+
+    val shareCustomerExcel: (CustomerMonthlyMilkSummary) -> Unit = { summary ->
+        val remaining = viewModel.getCustomerRemainingUdharPaise(summary.customer.id)
+        val received = viewModel.getCustomerMonthReceivedPaise(summary.customer.id, summary.year, summary.month)
+        val csv = ExcelShareHelper.buildMilkCustomerExcelCsv(
+            summary = summary,
+            allTimeRemainingPaise = remaining,
+            monthReceivedPaise = received
+        )
+        val fileName = ExcelShareHelper.buildSafeExcelFileName(
+            prefix = "DoodhBech",
+            partyName = summary.customer.customerName,
+            year = summary.year,
+            month = summary.month
+        )
+        val monthLabel = IndianFormatUtils.formatMonthYear(summary.year, summary.month)
+        val caption = "${summary.customer.customerName} — Doodh Bech Excel ($monthLabel) · Total ${IndianFormatUtils.formatInr(summary.totalAmountPaise)}"
+        ExcelShareHelper.shareExcelCsvFile(
+            context = context,
+            fileName = fileName,
+            csvContent = csv,
+            subject = "GharKhata Excel — ${summary.customer.customerName} ($monthLabel)",
+            summaryCaption = caption
+        ).onFailure {
+            viewModel.notifyMessage("Excel share nahi ho paya: ${it.message ?: "Error"}")
+        }
+    }
+
+    val shareVendorExcel: (VendorMonthlyMilkPurchaseSummary) -> Unit = { summary ->
+        val remaining = viewModel.getVendorRemainingUdharPaise(summary.plan.id)
+        val paid = viewModel.getVendorMonthPaidPaise(summary.plan.id, summary.year, summary.month)
+        val csv = ExcelShareHelper.buildMilkVendorExcelCsv(
+            summary = summary,
+            allTimeRemainingPaise = remaining,
+            monthPaidPaise = paid
+        )
+        val fileName = ExcelShareHelper.buildSafeExcelFileName(
+            prefix = "DoodhKharid",
+            partyName = summary.plan.vendorName,
+            year = summary.year,
+            month = summary.month
+        )
+        val monthLabel = IndianFormatUtils.formatMonthYear(summary.year, summary.month)
+        val caption = "${summary.plan.vendorName} — Doodh Kharid Excel ($monthLabel) · Total ${IndianFormatUtils.formatInr(summary.totalAmountPaise)}"
+        ExcelShareHelper.shareExcelCsvFile(
+            context = context,
+            fileName = fileName,
+            csvContent = csv,
+            subject = "GharKhata Excel — ${summary.plan.vendorName} ($monthLabel)",
+            summaryCaption = caption
+        ).onFailure {
+            viewModel.notifyMessage("Excel share nahi ho paya: ${it.message ?: "Error"}")
+        }
     }
 
     // SAF Launcher: Export JSON Backup
@@ -333,9 +411,11 @@ fun GharKhataApp(
         val isUdharTab = uiState.selectedTab == AppTab.UDHAR
         val isUdharShopMode = isUdharTab && uiState.udharSubTab == UdharSubTab.SHOP
         val isMilkMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.MILK_SALES
+        val isMilkPurchaseMode = isMilkMode && uiState.milkSubTab == MilkSubTab.PURCHASE
         val isPlanMode = uiState.selectedTab == AppTab.HOME && uiState.homeSubTab == HomeSubTab.NEXT_DAY_PLAN
 
         val fabLabelRes = when {
+            isMilkPurchaseMode -> R.string.action_add_milk_purchase_plan
             isMilkMode -> R.string.action_add_milk_customer
             isPlanMode -> R.string.action_add_plan
             isUdharShopMode -> R.string.action_add_shop_udhar
@@ -344,6 +424,10 @@ fun GharKhataApp(
         }
         val onFabClick: () -> Unit = {
             when {
+                isMilkPurchaseMode -> {
+                    editingMilkPurchasePlan = null
+                    showMilkPurchasePlanSheet = true
+                }
                 isMilkMode -> {
                     editingMilkCustomer = null
                     showMilkCustomerSheet = true
@@ -457,12 +541,77 @@ fun GharKhataApp(
                             onOpenMilkPastRecord = { customer ->
                                 pastRecordMilkCustomer = customer
                             },
+                            onShareMilkCustomerExcel = { customer ->
+                                shareCustomerExcel(
+                                    viewModel.buildCustomerMonthlyMilkSummary(
+                                        customer = customer,
+                                        year = uiState.milkSelectedDate.year,
+                                        month = uiState.milkSelectedDate.month
+                                    )
+                                )
+                            },
+                            onSettleMilkCustomerUdhar = { customer, remaining ->
+                                settleMilkTarget = MilkSettleTarget(
+                                    direction = MilkPaymentDirection.SALE_RECEIVED,
+                                    partyId = customer.id,
+                                    partyName = customer.customerName,
+                                    remainingPaise = remaining
+                                )
+                            },
                             onMarkAllMilkPendingSame = viewModel::markAllPendingMilkCustomersSame,
                             onShareDailyMilkRegister = {
                                 sharePlainText(
                                     context = context,
                                     subject = "GharKhata — Daily Doodh Sales",
                                     body = viewModel.buildDailyMilkRegisterShareText()
+                                )
+                            },
+                            onSelectMilkSubTab = viewModel::selectMilkSubTab,
+                            onStepMilkPurchaseDate = viewModel::stepMilkPurchaseDate,
+                            onSelectMilkPurchaseDate = viewModel::setMilkPurchaseDate,
+                            onJumpMilkPurchaseToday = viewModel::jumpMilkPurchaseDateToToday,
+                            onAddMilkPurchasePlanClick = {
+                                editingMilkPurchasePlan = null
+                                showMilkPurchasePlanSheet = true
+                            },
+                            onEditMilkPurchasePlanClick = { plan ->
+                                editingMilkPurchasePlan = plan
+                                showMilkPurchasePlanSheet = true
+                            },
+                            onMarkMilkPurchaseSame = viewModel::markMilkPurchaseSame,
+                            onMarkMilkPurchaseAbsent = viewModel::markMilkPurchaseAbsent,
+                            onEditDailyMilkPurchase = { row ->
+                                editingDailyMilkPurchaseTarget = Triple(
+                                    row.plan,
+                                    uiState.milkPurchaseSelectedDate,
+                                    row.entryForDate
+                                )
+                            },
+                            onOpenMilkVendorBill = { plan ->
+                                billMilkVendorPlan = plan
+                            },
+                            onShareMilkVendorExcel = { plan ->
+                                shareVendorExcel(
+                                    viewModel.buildVendorMonthlyMilkPurchaseSummary(
+                                        plan = plan,
+                                        year = uiState.milkPurchaseSelectedDate.year,
+                                        month = uiState.milkPurchaseSelectedDate.month
+                                    )
+                                )
+                            },
+                            onSettleMilkVendorUdhar = { plan, remaining ->
+                                settleMilkTarget = MilkSettleTarget(
+                                    direction = MilkPaymentDirection.PURCHASE_PAID,
+                                    partyId = plan.id,
+                                    partyName = plan.vendorName,
+                                    remainingPaise = remaining
+                                )
+                            },
+                            onShareDailyMilkPurchase = {
+                                sharePlainText(
+                                    context = context,
+                                    subject = "GharKhata — Regular Doodh Kharid",
+                                    body = viewModel.buildDailyMilkPurchaseShareText()
                                 )
                             },
                             modifier = constrainedModifier
@@ -530,6 +679,24 @@ fun GharKhataApp(
                                     context = context,
                                     subject = "GharKhata Udhar Shop — ${shop.shopName}",
                                     body = viewModel.buildShopUdharShareText(shop)
+                                )
+                            },
+                            onOpenMilkSales = {
+                                viewModel.selectTab(AppTab.HOME)
+                                viewModel.selectHomeSubTab(HomeSubTab.MILK_SALES)
+                                viewModel.selectMilkSubTab(MilkSubTab.SALES)
+                            },
+                            onOpenMilkPurchase = {
+                                viewModel.selectTab(AppTab.HOME)
+                                viewModel.selectHomeSubTab(HomeSubTab.MILK_SALES)
+                                viewModel.selectMilkSubTab(MilkSubTab.PURCHASE)
+                            },
+                            onSettleMilkParty = { party ->
+                                settleMilkTarget = MilkSettleTarget(
+                                    direction = party.direction,
+                                    partyId = party.partyId,
+                                    partyName = party.partyName,
+                                    remainingPaise = party.remainingPaise
                                 )
                             },
                             modifier = constrainedModifier
@@ -914,7 +1081,7 @@ fun GharKhataApp(
                     showMilkCustomerSheet = false
                     editingMilkCustomer = null
                 },
-                onSave = { existingId, name, phone, itemName, unitLabel, defaultQty, defaultRatePaise ->
+                onSave = { existingId, name, phone, itemName, unitLabel, defaultQty, defaultRatePaise, pricingMode, defaultFat, ratePerFatPaise, autoAddDaily ->
                     viewModel.saveMilkCustomer(
                         existingId = existingId,
                         customerName = name,
@@ -922,7 +1089,11 @@ fun GharKhataApp(
                         itemName = itemName,
                         unitLabel = unitLabel,
                         defaultQuantity = defaultQty,
-                        defaultRatePaise = defaultRatePaise
+                        defaultRatePaise = defaultRatePaise,
+                        pricingMode = pricingMode,
+                        defaultFat = defaultFat,
+                        ratePerFatPaise = ratePerFatPaise,
+                        autoAddDaily = autoAddDaily
                     )
                     showMilkCustomerSheet = false
                     editingMilkCustomer = null
@@ -941,7 +1112,7 @@ fun GharKhataApp(
                 date = date,
                 existingEntry = existingEntry,
                 onDismiss = { editingDailyMilkTarget = null },
-                onSave = { status, qty, ratePaise, note ->
+                onSave = { status, qty, ratePaise, note, pricingMode, fatValue, ratePerFatPaise ->
                     viewModel.saveCustomMilkSale(
                         customer = customer,
                         year = date.year,
@@ -950,7 +1121,10 @@ fun GharKhataApp(
                         status = status,
                         quantity = qty,
                         ratePaise = ratePaise,
-                        note = note
+                        note = note,
+                        pricingMode = pricingMode,
+                        fatValue = fatValue,
+                        ratePerFatPaise = ratePerFatPaise
                     )
                     editingDailyMilkTarget = null
                 },
@@ -966,6 +1140,7 @@ fun GharKhataApp(
                 customer = customer,
                 initialYear = uiState.milkSelectedDate.year,
                 initialMonth = uiState.milkSelectedDate.month,
+                remainingUdharPaise = viewModel.getCustomerRemainingUdharPaise(customer.id),
                 buildSummary = viewModel::buildCustomerMonthlyMilkSummary,
                 onDismiss = { billMilkCustomer = null },
                 onWhatsAppBill = { summary ->
@@ -982,13 +1157,15 @@ fun GharKhataApp(
                         body = viewModel.buildCustomerMonthlyMilkBillText(summary)
                     )
                 },
-                onAddBillToKamai = { summary ->
-                    viewModel.recordMilkBillToKamai(summary)
+                onShareExcel = shareCustomerExcel,
+                onReceivePayment = { c, rem ->
                     billMilkCustomer = null
-                },
-                onAddBillToUdhar = { summary ->
-                    viewModel.recordMilkBillToUdhar(summary)
-                    billMilkCustomer = null
+                    settleMilkTarget = MilkSettleTarget(
+                        direction = MilkPaymentDirection.SALE_RECEIVED,
+                        partyId = c.id,
+                        partyName = c.customerName,
+                        remainingPaise = rem
+                    )
                 },
                 onEditEntry = { entry ->
                     billMilkCustomer = null
@@ -1086,6 +1263,130 @@ fun GharKhataApp(
                         note = note
                     )
                     chuktaShopTarget = null
+                }
+            )
+        }
+
+        if (showMilkPurchasePlanSheet) {
+            AddEditMilkPurchasePlanSheet(
+                editingPlan = editingMilkPurchasePlan,
+                onDismiss = {
+                    showMilkPurchasePlanSheet = false
+                    editingMilkPurchasePlan = null
+                },
+                onSave = { existingId, vendorName, itemName, unitLabel, defaultQty, defaultRatePaise, paymentMode, autoAdd, startDate, pricingMode, defaultFat, ratePerFatPaise ->
+                    viewModel.saveMilkPurchasePlan(
+                        existingId = existingId,
+                        vendorName = vendorName,
+                        itemName = itemName,
+                        unitLabel = unitLabel,
+                        defaultQuantity = defaultQty,
+                        defaultRatePaise = defaultRatePaise,
+                        paymentMode = paymentMode,
+                        autoAddToExpense = autoAdd,
+                        startDate = startDate,
+                        pricingMode = pricingMode,
+                        defaultFat = defaultFat,
+                        ratePerFatPaise = ratePerFatPaise
+                    )
+                    showMilkPurchasePlanSheet = false
+                    editingMilkPurchasePlan = null
+                },
+                onDelete = { planId ->
+                    viewModel.deleteMilkPurchasePlan(planId)
+                    showMilkPurchasePlanSheet = false
+                    editingMilkPurchasePlan = null
+                }
+            )
+        }
+
+        editingDailyMilkPurchaseTarget?.let { (plan, date, existingEntry) ->
+            EditDailyMilkPurchaseSheet(
+                plan = plan,
+                date = date,
+                existingEntry = existingEntry,
+                onDismiss = { editingDailyMilkPurchaseTarget = null },
+                onSave = { status, qty, ratePaise, paymentMode, note, pricingMode, fatValue, ratePerFatPaise ->
+                    viewModel.saveCustomMilkPurchase(
+                        plan = plan,
+                        year = date.year,
+                        month = date.month,
+                        day = date.day,
+                        status = status,
+                        quantity = qty,
+                        ratePaise = ratePaise,
+                        paymentMode = paymentMode,
+                        note = note,
+                        pricingMode = pricingMode,
+                        fatValue = fatValue,
+                        ratePerFatPaise = ratePerFatPaise
+                    )
+                    editingDailyMilkPurchaseTarget = null
+                }
+            )
+        }
+
+        billMilkVendorPlan?.let { plan ->
+            VendorMonthlyMilkPurchaseBillSheet(
+                plan = plan,
+                initialYear = uiState.milkPurchaseSelectedDate.year,
+                initialMonth = uiState.milkPurchaseSelectedDate.month,
+                remainingUdharPaise = viewModel.getVendorRemainingUdharPaise(plan.id),
+                buildSummary = viewModel::buildVendorMonthlyMilkPurchaseSummary,
+                onDismiss = { billMilkVendorPlan = null },
+                onShareExcel = shareVendorExcel,
+                onShareBill = { summary ->
+                    sharePlainText(
+                        context = context,
+                        subject = "GharKhata — ${summary.plan.vendorName} Doodh Kharid Bill",
+                        body = viewModel.buildVendorMonthlyMilkBillText(summary)
+                    )
+                },
+                onPayUdhar = { p, rem ->
+                    billMilkVendorPlan = null
+                    settleMilkTarget = MilkSettleTarget(
+                        direction = MilkPaymentDirection.PURCHASE_PAID,
+                        partyId = p.id,
+                        partyName = p.vendorName,
+                        remainingPaise = rem
+                    )
+                },
+                onEditEntry = { entry ->
+                    billMilkVendorPlan = null
+                    editingDailyMilkPurchaseTarget = Triple(
+                        plan,
+                        YmdDate(entry.year, entry.month, entry.day),
+                        entry
+                    )
+                }
+            )
+        }
+
+        settleMilkTarget?.let { target ->
+            MilkSettleDialog(
+                direction = target.direction,
+                partyName = target.partyName,
+                remainingPaise = target.remainingPaise,
+                onDismiss = { settleMilkTarget = null },
+                onConfirm = { amountPaise, paymentMode, note ->
+                    if (target.direction == MilkPaymentDirection.SALE_RECEIVED) {
+                        viewModel.settleMilkSaleUdhar(
+                            customerId = target.partyId,
+                            customerName = target.partyName,
+                            receivedAmountPaise = amountPaise,
+                            paymentMode = paymentMode,
+                            note = note
+                        )
+                    } else {
+                        viewModel.settleMilkPurchaseUdhar(
+                            planId = target.partyId,
+                            vendorName = target.partyName,
+                            paidAmountPaise = amountPaise,
+                            paymentMode = paymentMode,
+                            note = note
+                        )
+                    }
+                    settleMilkTarget = null
                 }
             )
         }

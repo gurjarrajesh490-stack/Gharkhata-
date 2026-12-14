@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -68,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.DailyMilkCustomerRow
 import com.example.model.MilkCustomer
 import com.example.model.MilkDailyFilter
+import com.example.model.MilkPricingMode
 import com.example.model.MilkSaleStatus
 import com.example.ui.FinanceUiState
 import com.example.ui.theme.LocalFinancialColors
@@ -90,6 +94,8 @@ fun MilkSalesView(
     onEditDailySale: (DailyMilkCustomerRow) -> Unit,
     onOpenCustomerBill: (MilkCustomer) -> Unit,
     onOpenPastRecord: (MilkCustomer) -> Unit,
+    onShareCustomerExcel: (MilkCustomer) -> Unit,
+    onSettleCustomerMilkUdhar: (MilkCustomer, Long) -> Unit,
     onMarkAllPendingSame: () -> Unit,
     onShareDailyRegister: () -> Unit,
     modifier: Modifier = Modifier
@@ -142,6 +148,35 @@ fun MilkSalesView(
                     pendingCount = uiState.milkDayPendingCount,
                     onMarkAllSame = onMarkAllPendingSame
                 )
+            }
+        } else if (uiState.milkCustomers.any { it.autoAddDaily }) {
+            item(key = "milk_auto_info_banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = LocalFinancialColors.current.incomeContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, LocalFinancialColors.current.income.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = LocalFinancialColors.current.income,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Roj same doodh auto Udhar (Lena Hai) me judta rehta hai. Paisa aate hi Chukta karein — Income me auto jud jayega.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalFinancialColors.current.onIncomeContainer
+                        )
+                    }
+                }
             }
         }
 
@@ -299,7 +334,9 @@ fun MilkSalesView(
                     onEditDailySale = { onEditDailySale(row) },
                     onEditCustomer = { onEditCustomerClick(row.customer) },
                     onOpenMonthlyBill = { onOpenCustomerBill(row.customer) },
-                    onOpenPastRecord = { onOpenPastRecord(row.customer) }
+                    onOpenPastRecord = { onOpenPastRecord(row.customer) },
+                    onShareExcel = { onShareCustomerExcel(row.customer) },
+                    onReceivePayment = { onSettleCustomerMilkUdhar(row.customer, row.udharRemainingPaise) }
                 )
             }
         }
@@ -704,18 +741,25 @@ private fun MilkCustomerDailyCard(
     onEditDailySale: () -> Unit,
     onEditCustomer: () -> Unit,
     onOpenMonthlyBill: () -> Unit,
-    onOpenPastRecord: () -> Unit
+    onOpenPastRecord: () -> Unit,
+    onShareExcel: () -> Unit,
+    onReceivePayment: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
     val customer = row.customer
     val entry = row.entryForDate
     val isDelivered = entry?.status == MilkSaleStatus.DELIVERED
     val isAbsent = entry?.status == MilkSaleStatus.ABSENT
+    val effectiveDefaultRate = customer.effectiveDefaultRatePaise()
     val defaultTotalPaise = IndianFormatUtils.computeSaleAmountPaise(
         customer.defaultQuantity,
-        customer.defaultRatePaise
+        effectiveDefaultRate
     )
-    val regularSummary = "${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(customer.defaultRatePaise)}/${customer.unitLabel}"
+    val regularSummary = if (customer.pricingMode == MilkPricingMode.FAT && customer.defaultFat > 0.0 && customer.ratePerFatPaise > 0L) {
+        "${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} · ${IndianFormatUtils.formatFat(customer.defaultFat)} Fat × ${IndianFormatUtils.formatInr(customer.ratePerFatPaise)} = ${IndianFormatUtils.formatInr(effectiveDefaultRate)}/${customer.unitLabel}"
+    } else {
+        "${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(effectiveDefaultRate)}/${customer.unitLabel}"
+    }
 
     val borderColor = when {
         isDelivered -> financialColors.income.copy(alpha = 0.45f)
@@ -770,16 +814,36 @@ private fun MilkCustomerDailyCard(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = customer.customerName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (customer.autoAddDaily) {
+                            Surface(
+                                shape = RoundedCornerShape(100.dp),
+                                color = financialColors.income.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "Auto ON",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = financialColors.income,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = customer.customerName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${customer.itemName} · Regular $regularSummary",
+                        text = "${customer.itemName} · $regularSummary",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -832,12 +896,14 @@ private fun MilkCustomerDailyCard(
                     Column(modifier = Modifier.weight(1f)) {
                         val statusTitle = when {
                             isAbsent -> "Absent · Aaj nahi lekar gaye"
+                            isDelivered && entry.isAutoAdded ->
+                                "Auto Saved ✓ · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             isDelivered && row.isSameAsDefault ->
                                 "Same Saved · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             isDelivered ->
-                                "Saved · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
+                                "Updated · ${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}"
                             else ->
-                                "Same: ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(customer.defaultRatePaise)} (Pending)"
+                                "Same: ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} × ${IndianFormatUtils.formatInr(effectiveDefaultRate)} (Pending)"
                         }
                         Text(
                             text = statusTitle,
@@ -847,9 +913,15 @@ private fun MilkCustomerDailyCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (entry != null && entry.note.isNotBlank()) {
+                        val fatLine = if (isDelivered && entry.pricingMode == MilkPricingMode.FAT && entry.fatValue > 0.0 && entry.ratePerFatPaise > 0L) {
+                            IndianFormatUtils.formatFatRateSummary(entry.fatValue, entry.ratePerFatPaise, entry.unitLabel)
+                        } else ""
+                        val detailLine = listOf(fatLine, entry?.note?.trim().orEmpty())
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        if (detailLine.isNotBlank()) {
                             Text(
-                                text = entry.note,
+                                text = detailLine,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -935,7 +1007,7 @@ private fun MilkCustomerDailyCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Qty/Rate",
+                            text = if (customer.pricingMode == MilkPricingMode.FAT) "Fat/Qty" else "Update",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (customActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -977,22 +1049,87 @@ private fun MilkCustomerDailyCard(
                 }
             }
 
-            // Monthly customer footer + Purana Record + Monthly Bill buttons
+            // Monthly customer footer + Udhar Baki (Paisa Aaya) + Purana / Bill / Excel buttons
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "$monthShortLabel: ${IndianFormatUtils.formatQty(row.monthTotalQty, customer.unitLabel)} · ${IndianFormatUtils.formatInr(row.monthTotalAmountPaise)} (${row.monthPresentDays}d, ${row.monthAbsentDays} abs)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$monthShortLabel: ${IndianFormatUtils.formatQty(row.monthTotalQty, customer.unitLabel)} · ${IndianFormatUtils.formatInr(row.monthTotalAmountPaise)} (${row.monthPresentDays}d, ${row.monthAbsentDays} abs)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (row.udharRemainingPaise > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = financialColors.incomeContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Kul Udhar Baki (Lena Hai)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = financialColors.onIncomeContainer.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = IndianFormatUtils.formatInr(row.udharRemainingPaise),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = financialColors.income
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(100.dp),
+                                color = financialColors.income,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .clickable(onClick = onReceivePayment)
+                                    .testTag("milk_customer_paisa_aaya_${customer.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircleOutline,
+                                        contentDescription = "Paisa Aaya",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Paisa Aaya",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
@@ -1005,7 +1142,7 @@ private fun MilkCustomerDailyCard(
                             .testTag("milk_past_record_btn_${customer.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1013,11 +1150,11 @@ private fun MilkCustomerDailyCard(
                                 imageVector = Icons.Rounded.History,
                                 contentDescription = "Purana Record",
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Purana Record",
+                                text = "Purana",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1030,13 +1167,13 @@ private fun MilkCustomerDailyCard(
                         shape = RoundedCornerShape(100.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.1f)
                             .clip(RoundedCornerShape(100.dp))
                             .clickable(onClick = onOpenMonthlyBill)
                             .testTag("milk_bill_btn_${customer.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1044,14 +1181,46 @@ private fun MilkCustomerDailyCard(
                                 imageVector = Icons.Rounded.ReceiptLong,
                                 contentDescription = "Monthly Bill",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Monthly Bill",
+                                text = "Bill",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = financialColors.income.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .clip(RoundedCornerShape(100.dp))
+                            .clickable(onClick = onShareExcel)
+                            .testTag("milk_excel_btn_${customer.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TableChart,
+                                contentDescription = "Share Excel",
+                                tint = financialColors.income,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Excel",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = financialColors.income,
                                 maxLines = 1
                             )
                         }

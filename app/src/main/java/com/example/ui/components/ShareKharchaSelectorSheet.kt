@@ -252,9 +252,25 @@ fun ShareKharchaSelectorSheet(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
+                            val isShopPayment = tx.category == com.example.model.HouseholdCategory.UDHAR_SHOP
+                            val displayTitle = when {
+                                isShopPayment && tx.customerName.isNotBlank() &&
+                                    (tx.note.isBlank() || tx.note.startsWith("Udhar Dukan:", ignoreCase = true)) ->
+                                    tx.customerName
+                                isShopPayment ->
+                                    tx.note
+                                        .removePrefix("Udhar Dukan:")
+                                        .removePrefix("udhar dukan:")
+                                        .trim()
+                                        .ifBlank { tx.customerName.ifBlank { "Dukan Payment" } }
+                                else -> tx.note.ifBlank { tx.category.displayName }
+                            }
+                            val showCustomer = tx.customerName.isNotBlank() &&
+                                !displayTitle.contains(tx.customerName, ignoreCase = true)
+
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = tx.note.ifBlank { tx.category.displayName },
+                                    text = displayTitle,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -272,7 +288,7 @@ fun ShareKharchaSelectorSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (tx.customerName.isNotBlank()) {
+                                    if (showCustomer) {
                                         Icon(
                                             imageVector = Icons.Rounded.PersonOutline,
                                             contentDescription = null,

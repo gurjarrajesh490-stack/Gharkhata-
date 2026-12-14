@@ -416,6 +416,16 @@ data class MonthlyComparisonPoint(
     val expensePaise: Long
 )
 
+enum class MilkPricingMode(val id: String, val label: String, val hinglishLabel: String) {
+    FIXED("FIXED", "Fix Rate", "Fix Rate (₹/kg)"),
+    FAT("FAT", "Fat Rate", "Fat Rate (फेट × ₹)");
+
+    companion object {
+        fun fromId(id: String?): MilkPricingMode =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FIXED
+    }
+}
+
 enum class MilkSaleStatus(val id: String, val label: String) {
     DELIVERED("DELIVERED", "Diya"),
     ABSENT("ABSENT", "Absent");
@@ -441,9 +451,21 @@ data class MilkCustomer(
     val unitLabel: String = "kg",
     val defaultQuantity: Double = 1.0,
     val defaultRatePaise: Long = 7000L,
+    val pricingMode: MilkPricingMode = MilkPricingMode.FIXED,
+    val defaultFat: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val autoAddDaily: Boolean = true,
+    val autoStartDateMillis: Long = 0L,
     val isActive: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
-)
+) {
+    fun effectiveDefaultRatePaise(): Long =
+        if (pricingMode == MilkPricingMode.FAT && defaultFat > 0.0 && ratePerFatPaise > 0L) {
+            com.example.util.IndianFormatUtils.computeFatRatePerUnitPaise(defaultFat, ratePerFatPaise)
+        } else {
+            defaultRatePaise
+        }
+}
 
 data class MilkSaleEntry(
     val id: Long = 0L,
@@ -459,6 +481,10 @@ data class MilkSaleEntry(
     val quantity: Double = 0.0,
     val ratePaise: Long = 0L,
     val totalAmountPaise: Long = 0L,
+    val pricingMode: MilkPricingMode = MilkPricingMode.FIXED,
+    val fatValue: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val isAutoAdded: Boolean = false,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -470,7 +496,8 @@ data class DailyMilkCustomerRow(
     val monthTotalQty: Double,
     val monthTotalAmountPaise: Long,
     val monthPresentDays: Int,
-    val monthAbsentDays: Int
+    val monthAbsentDays: Int,
+    val udharRemainingPaise: Long = 0L
 )
 
 data class CustomerMonthlyMilkSummary(
@@ -482,6 +509,123 @@ data class CustomerMonthlyMilkSummary(
     val absentDays: Int,
     val totalQuantity: Double,
     val totalAmountPaise: Long
+)
+
+enum class MilkSubTab {
+    SALES,
+    PURCHASE
+}
+
+data class MilkPurchasePlan(
+    val id: Long = 0L,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRatePaise: Long = 7000L,
+    val pricingMode: MilkPricingMode = MilkPricingMode.FIXED,
+    val defaultFat: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val paymentMode: PaymentMode = PaymentMode.CASH,
+    val autoAddToExpense: Boolean = true,
+    val startYear: Int,
+    val startMonth: Int,
+    val startDay: Int,
+    val startDateMillis: Long,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+) {
+    fun effectiveDefaultRatePaise(): Long =
+        if (pricingMode == MilkPricingMode.FAT && defaultFat > 0.0 && ratePerFatPaise > 0L) {
+            com.example.util.IndianFormatUtils.computeFatRatePerUnitPaise(defaultFat, ratePerFatPaise)
+        } else {
+            defaultRatePaise
+        }
+}
+
+data class MilkPurchaseEntry(
+    val id: Long = 0L,
+    val planId: Long,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val status: MilkSaleStatus = MilkSaleStatus.DELIVERED,
+    val quantity: Double = 0.0,
+    val ratePaise: Long = 0L,
+    val totalAmountPaise: Long = 0L,
+    val pricingMode: MilkPricingMode = MilkPricingMode.FIXED,
+    val fatValue: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val paymentMode: PaymentMode = PaymentMode.CASH,
+    val linkedTransactionId: Long? = null,
+    val isAutoAdded: Boolean = false,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class DailyMilkPurchaseRow(
+    val plan: MilkPurchasePlan,
+    val entryForDate: MilkPurchaseEntry?,
+    val isSameAsDefault: Boolean,
+    val monthTotalQty: Double,
+    val monthTotalAmountPaise: Long,
+    val monthPresentDays: Int,
+    val monthAbsentDays: Int,
+    val udharRemainingPaise: Long = 0L
+)
+
+data class VendorMonthlyMilkPurchaseSummary(
+    val plan: MilkPurchasePlan,
+    val year: Int,
+    val month: Int,
+    val entries: List<MilkPurchaseEntry>,
+    val presentDays: Int,
+    val absentDays: Int,
+    val totalQuantity: Double,
+    val totalAmountPaise: Long
+)
+
+enum class MilkPaymentDirection(val id: String) {
+    SALE_RECEIVED("SALE_RECEIVED"),
+    PURCHASE_PAID("PURCHASE_PAID");
+
+    companion object {
+        fun fromId(id: String?): MilkPaymentDirection =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SALE_RECEIVED
+    }
+}
+
+data class MilkPayment(
+    val id: Long = 0L,
+    val direction: MilkPaymentDirection,
+    val partyId: Long,
+    val partyName: String,
+    val amountPaise: Long,
+    val paymentMode: PaymentMode = PaymentMode.CASH,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val linkedTransactionId: Long? = null,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+data class MilkUdharPartySummary(
+    val direction: MilkPaymentDirection,
+    val partyId: Long,
+    val partyName: String,
+    val partyPhone: String = "",
+    val itemName: String = "Buffalo Milk",
+    val totalBilledPaise: Long,
+    val totalSettledPaise: Long,
+    val remainingPaise: Long,
+    val entryCount: Int,
+    val lastDateMillis: Long
 )
 
 enum class UdharSubTab {

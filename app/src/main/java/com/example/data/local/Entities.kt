@@ -7,6 +7,11 @@ import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
 import com.example.model.MilkCustomer
+import com.example.model.MilkPayment
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPricingMode
+import com.example.model.MilkPurchaseEntry
+import com.example.model.MilkPurchasePlan
 import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
@@ -106,6 +111,11 @@ data class MilkCustomerEntity(
     val unitLabel: String = "kg",
     val defaultQuantity: Double = 1.0,
     val defaultRatePaise: Long = 7000L,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val defaultFat: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val autoAddDaily: Boolean = true,
+    val autoStartDateMillis: Long = 0L,
     val isActive: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -132,6 +142,10 @@ data class MilkSaleEntryEntity(
     val quantity: Double = 0.0,
     val ratePaise: Long = 0L,
     val totalAmountPaise: Long = 0L,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val fatValue: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val isAutoAdded: Boolean = false,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -154,6 +168,88 @@ data class ShopUdharEntryEntity(
     val month: Int,
     val day: Int,
     val dateMillis: Long,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "milk_purchase_plans",
+    indices = [
+        Index(value = ["vendorName"])
+    ]
+)
+data class MilkPurchasePlanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRatePaise: Long = 7000L,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val defaultFat: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val autoAddToExpense: Boolean = true,
+    val startYear: Int,
+    val startMonth: Int,
+    val startDay: Int,
+    val startDateMillis: Long,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "milk_purchase_entries",
+    indices = [
+        Index(value = ["planId", "year", "month", "day"], unique = true),
+        Index(value = ["dateMillis"]),
+        Index(value = ["linkedTransactionId"])
+    ]
+)
+data class MilkPurchaseEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val planId: Long,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val status: String = MilkSaleStatus.DELIVERED.id,
+    val quantity: Double = 0.0,
+    val ratePaise: Long = 0L,
+    val totalAmountPaise: Long = 0L,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val fatValue: Double = 0.0,
+    val ratePerFatPaise: Long = 0L,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val linkedTransactionId: Long? = null,
+    val isAutoAdded: Boolean = false,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "milk_payments",
+    indices = [
+        Index(value = ["direction", "partyId"]),
+        Index(value = ["dateMillis"]),
+        Index(value = ["linkedTransactionId"])
+    ]
+)
+data class MilkPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val direction: String,
+    val partyId: Long,
+    val partyName: String,
+    val amountPaise: Long,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val dateMillis: Long,
+    val linkedTransactionId: Long? = null,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -268,6 +364,11 @@ fun MilkCustomerEntity.toDomain(): MilkCustomer = MilkCustomer(
     unitLabel = unitLabel,
     defaultQuantity = defaultQuantity,
     defaultRatePaise = defaultRatePaise,
+    pricingMode = MilkPricingMode.fromId(pricingMode),
+    defaultFat = defaultFat,
+    ratePerFatPaise = ratePerFatPaise,
+    autoAddDaily = autoAddDaily,
+    autoStartDateMillis = autoStartDateMillis,
     isActive = isActive,
     createdAtMillis = createdAtMillis
 )
@@ -280,6 +381,11 @@ fun MilkCustomer.toEntity(): MilkCustomerEntity = MilkCustomerEntity(
     unitLabel = unitLabel,
     defaultQuantity = defaultQuantity,
     defaultRatePaise = defaultRatePaise,
+    pricingMode = pricingMode.id,
+    defaultFat = defaultFat,
+    ratePerFatPaise = ratePerFatPaise,
+    autoAddDaily = autoAddDaily,
+    autoStartDateMillis = autoStartDateMillis,
     isActive = isActive,
     createdAtMillis = createdAtMillis
 )
@@ -298,6 +404,10 @@ fun MilkSaleEntryEntity.toDomain(): MilkSaleEntry = MilkSaleEntry(
     quantity = quantity,
     ratePaise = ratePaise,
     totalAmountPaise = totalAmountPaise,
+    pricingMode = MilkPricingMode.fromId(pricingMode),
+    fatValue = fatValue,
+    ratePerFatPaise = ratePerFatPaise,
+    isAutoAdded = isAutoAdded,
     note = note,
     createdAtMillis = createdAtMillis
 )
@@ -316,6 +426,10 @@ fun MilkSaleEntry.toEntity(): MilkSaleEntryEntity = MilkSaleEntryEntity(
     quantity = quantity,
     ratePaise = ratePaise,
     totalAmountPaise = totalAmountPaise,
+    pricingMode = pricingMode.id,
+    fatValue = fatValue,
+    ratePerFatPaise = ratePerFatPaise,
+    isAutoAdded = isAutoAdded,
     note = note,
     createdAtMillis = createdAtMillis
 )
@@ -349,3 +463,124 @@ fun ShopUdharEntry.toEntity(): ShopUdharEntryEntity = ShopUdharEntryEntity(
     note = note,
     createdAtMillis = createdAtMillis
 )
+
+fun MilkPurchasePlanEntity.toDomain(): MilkPurchasePlan = MilkPurchasePlan(
+    id = id,
+    vendorName = vendorName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    defaultQuantity = defaultQuantity,
+    defaultRatePaise = defaultRatePaise,
+    pricingMode = MilkPricingMode.fromId(pricingMode),
+    defaultFat = defaultFat,
+    ratePerFatPaise = ratePerFatPaise,
+    paymentMode = PaymentMode.fromId(paymentModeId),
+    autoAddToExpense = autoAddToExpense,
+    startYear = startYear,
+    startMonth = startMonth,
+    startDay = startDay,
+    startDateMillis = startDateMillis,
+    isActive = isActive,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkPurchasePlan.toEntity(): MilkPurchasePlanEntity = MilkPurchasePlanEntity(
+    id = id,
+    vendorName = vendorName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    defaultQuantity = defaultQuantity,
+    defaultRatePaise = defaultRatePaise,
+    pricingMode = pricingMode.id,
+    defaultFat = defaultFat,
+    ratePerFatPaise = ratePerFatPaise,
+    paymentModeId = paymentMode.id,
+    autoAddToExpense = autoAddToExpense,
+    startYear = startYear,
+    startMonth = startMonth,
+    startDay = startDay,
+    startDateMillis = startDateMillis,
+    isActive = isActive,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkPurchaseEntryEntity.toDomain(): MilkPurchaseEntry = MilkPurchaseEntry(
+    id = id,
+    planId = planId,
+    vendorName = vendorName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    status = MilkSaleStatus.fromId(status),
+    quantity = quantity,
+    ratePaise = ratePaise,
+    totalAmountPaise = totalAmountPaise,
+    pricingMode = MilkPricingMode.fromId(pricingMode),
+    fatValue = fatValue,
+    ratePerFatPaise = ratePerFatPaise,
+    paymentMode = PaymentMode.fromId(paymentModeId),
+    linkedTransactionId = linkedTransactionId,
+    isAutoAdded = isAutoAdded,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkPurchaseEntry.toEntity(): MilkPurchaseEntryEntity = MilkPurchaseEntryEntity(
+    id = id,
+    planId = planId,
+    vendorName = vendorName,
+    itemName = itemName,
+    unitLabel = unitLabel,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    status = status.id,
+    quantity = quantity,
+    ratePaise = ratePaise,
+    totalAmountPaise = totalAmountPaise,
+    pricingMode = pricingMode.id,
+    fatValue = fatValue,
+    ratePerFatPaise = ratePerFatPaise,
+    paymentModeId = paymentMode.id,
+    linkedTransactionId = linkedTransactionId,
+    isAutoAdded = isAutoAdded,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkPaymentEntity.toDomain(): MilkPayment = MilkPayment(
+    id = id,
+    direction = MilkPaymentDirection.fromId(direction),
+    partyId = partyId,
+    partyName = partyName,
+    amountPaise = amountPaise,
+    paymentMode = PaymentMode.fromId(paymentModeId),
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    linkedTransactionId = linkedTransactionId,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+
+fun MilkPayment.toEntity(): MilkPaymentEntity = MilkPaymentEntity(
+    id = id,
+    direction = direction.id,
+    partyId = partyId,
+    partyName = partyName,
+    amountPaise = amountPaise,
+    paymentModeId = paymentMode.id,
+    year = year,
+    month = month,
+    day = day,
+    dateMillis = dateMillis,
+    linkedTransactionId = linkedTransactionId,
+    note = note,
+    createdAtMillis = createdAtMillis
+)
+

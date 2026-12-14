@@ -249,6 +249,43 @@ object IndianFormatUtils {
         return (qty * ratePaise.toDouble()).roundToLong().coerceAtLeast(0L)
     }
 
+    fun parseFatInput(input: String): Double? {
+        val cleaned = input.replace(",", "").trim()
+        if (cleaned.isEmpty()) return null
+        val value = cleaned.toDoubleOrNull() ?: return null
+        if (!value.isFinite() || value <= 0.0 || value > 25.0) return null
+        return (value * 100.0).roundToLong() / 100.0
+    }
+
+    fun formatFat(fatValue: Double): String {
+        val safe = if (fatValue.isFinite() && fatValue >= 0.0) fatValue else 0.0
+        val rounded = (safe * 100.0).roundToLong() / 100.0
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    /**
+     * Computes per-kg/L rate in paise from Fat reading and Rate-per-1-Fat in paise.
+     * Example: 10 Fat × ₹9 (900 paise) = ₹90/kg (9000 paise).
+     * Example: 6.5 Fat × ₹9 (900 paise) = ₹58.50/kg (5850 paise).
+     */
+    fun computeFatRatePerUnitPaise(fatValue: Double, ratePerFatPaise: Long): Long {
+        if (!fatValue.isFinite() || fatValue <= 0.0 || ratePerFatPaise <= 0L) return 0L
+        return (fatValue * ratePerFatPaise.toDouble()).roundToLong().coerceAtLeast(0L)
+    }
+
+    fun formatFatRateSummary(
+        fatValue: Double,
+        ratePerFatPaise: Long,
+        unitLabel: String = "kg"
+    ): String {
+        val computedRate = computeFatRatePerUnitPaise(fatValue, ratePerFatPaise)
+        return "${formatFat(fatValue)} Fat × ${formatInr(ratePerFatPaise)} = ${formatInr(computedRate)}/$unitLabel"
+    }
+
     fun stepYmd(ymd: YmdDate, deltaDays: Int): YmdDate {
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         cal.clear()

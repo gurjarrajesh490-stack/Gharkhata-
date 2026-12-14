@@ -11,6 +11,7 @@
     <string name="action_add_shop_udhar">Add Shop Saman</string>
     <string name="action_add_plan">Add Plan</string>
     <string name="action_add_milk_customer">Add Customer</string>
+    <string name="action_add_milk_purchase_plan">Add Doodh Plan</string>
     <string name="label_monthly">Monthly</string>
     <string name="label_yearly">Yearly</string>
     <string name="label_income_kamai">Kamai (Income)</string>

@@ -26,13 +26,15 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +47,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -66,8 +69,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CustomerMonthlyMilkSummary
 import com.example.model.MilkCustomer
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPricingMode
 import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
+import com.example.model.PaymentMode
 import com.example.ui.theme.LocalFinancialColors
 import com.example.util.IndianFormatUtils
 import com.example.util.YmdDate
@@ -76,6 +82,8 @@ private val defaultMilkItems = listOf("Buffalo Milk", "Cow Milk", "Dahi", "Ghee"
 private val defaultUnits = listOf("kg", "L", "pcs", "pkt")
 private val quickQuantities = listOf(0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
 private val quickRatesInr = listOf(60, 65, 70, 75, 80, 90, 100)
+internal val quickFatValues = listOf("6", "6.5", "7", "7.5", "8", "9", "10")
+internal val quickRatePerFatValues = listOf("7", "8", "8.5", "9", "9.5", "10")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +98,11 @@ fun AddEditMilkCustomerSheet(
         itemName: String,
         unitLabel: String,
         defaultQuantity: Double,
-        defaultRatePaise: Long
+        defaultRatePaise: Long,
+        pricingMode: MilkPricingMode,
+        defaultFat: Double,
+        ratePerFatPaise: Long,
+        autoAddDaily: Boolean
     ) -> Unit,
     onDelete: (Long) -> Unit
 ) {
@@ -101,6 +113,9 @@ fun AddEditMilkCustomerSheet(
     var customerPhone by remember(editingCustomer) { mutableStateOf(editingCustomer?.customerPhone ?: "") }
     var itemName by remember(editingCustomer) { mutableStateOf(editingCustomer?.itemName ?: "Buffalo Milk") }
     var unitLabel by remember(editingCustomer) { mutableStateOf(editingCustomer?.unitLabel ?: "kg") }
+    var pricingMode by remember(editingCustomer) {
+        mutableStateOf(editingCustomer?.pricingMode ?: MilkPricingMode.FIXED)
+    }
     var qtyText by remember(editingCustomer) {
         mutableStateOf(
             if (editingCustomer != null) {
@@ -119,12 +134,39 @@ fun AddEditMilkCustomerSheet(
             }
         )
     }
+    var fatText by remember(editingCustomer) {
+        mutableStateOf(
+            if (editingCustomer != null && editingCustomer.defaultFat > 0.0) {
+                IndianFormatUtils.formatFat(editingCustomer.defaultFat)
+            } else {
+                "8"
+            }
+        )
+    }
+    var ratePerFatText by remember(editingCustomer) {
+        mutableStateOf(
+            if (editingCustomer != null && editingCustomer.ratePerFatPaise > 0L) {
+                IndianFormatUtils.paiseToEditableString(editingCustomer.ratePerFatPaise)
+            } else {
+                "9"
+            }
+        )
+    }
+    var autoAddDaily by remember(editingCustomer) {
+        mutableStateOf(editingCustomer?.autoAddDaily ?: true)
+    }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val parsedQty = IndianFormatUtils.parseQuantityInput(qtyText) ?: 0.0
-    val parsedRatePaise = IndianFormatUtils.parseRupeeInputToPaise(rateText) ?: 0L
-    val dailyTotalPaise = IndianFormatUtils.computeSaleAmountPaise(parsedQty, parsedRatePaise)
+    val parsedFat = IndianFormatUtils.parseFatInput(fatText) ?: 0.0
+    val parsedRatePerFatPaise = IndianFormatUtils.parseRupeeInputToPaise(ratePerFatText) ?: 0L
+    val effectiveRatePaise = if (pricingMode == MilkPricingMode.FAT) {
+        IndianFormatUtils.computeFatRatePerUnitPaise(parsedFat, parsedRatePerFatPaise)
+    } else {
+        IndianFormatUtils.parseRupeeInputToPaise(rateText) ?: 0L
+    }
+    val dailyTotalPaise = IndianFormatUtils.computeSaleAmountPaise(parsedQty, effectiveRatePaise)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -264,11 +306,97 @@ fun AddEditMilkCustomerSheet(
                 }
             }
 
-            // Regular Daily Qty + Rate side by side
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            // Rate Type Toggle: Fix Rate vs Fat Rate
+            MilkPricingModeToggle(
+                selectedMode = pricingMode,
+                unitLabel = unitLabel,
+                onModeSelected = {
+                    pricingMode = it
+                    errorText = null
+                },
+                testTagPrefix = "milk_customer_pricing"
+            )
+
+            // Regular Daily Qty + Rate (or Fat Rate inputs)
+            if (pricingMode == MilkPricingMode.FIXED) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = qtyText,
+                        onValueChange = {
+                            qtyText = it
+                            errorText = null
+                        },
+                        label = { Text("Rozana Qty ($unitLabel)") },
+                        placeholder = { Text("e.g. 2") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("milk_default_qty_input")
+                    )
+
+                    OutlinedTextField(
+                        value = rateText,
+                        onValueChange = {
+                            rateText = it
+                            errorText = null
+                        },
+                        label = { Text("Fix Rate (₹/$unitLabel)") },
+                        placeholder = { Text("e.g. 70") },
+                        prefix = { Text("₹") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("milk_default_rate_input")
+                    )
+                }
+
+                // Quick quantity chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickQuantities.forEach { q ->
+                        val qStr = IndianFormatUtils.quantityToEditableString(q)
+                        QuickSelectChip(
+                            label = "$qStr $unitLabel",
+                            selected = qtyText.trim() == qStr,
+                            onClick = {
+                                qtyText = qStr
+                                errorText = null
+                            }
+                        )
+                    }
+                }
+
+                // Quick rate chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickRatesInr.forEach { r ->
+                        val rStr = r.toString()
+                        QuickSelectChip(
+                            label = "₹$rStr/$unitLabel",
+                            selected = rateText.trim() == rStr,
+                            onClick = {
+                                rateText = rStr
+                                errorText = null
+                            }
+                        )
+                    }
+                }
+            } else {
                 OutlinedTextField(
                     value = qtyText,
                     onValueChange = {
@@ -281,66 +409,44 @@ fun AddEditMilkCustomerSheet(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .testTag("milk_default_qty_input")
                 )
 
-                OutlinedTextField(
-                    value = rateText,
-                    onValueChange = {
-                        rateText = it
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickQuantities.forEach { q ->
+                        val qStr = IndianFormatUtils.quantityToEditableString(q)
+                        QuickSelectChip(
+                            label = "$qStr $unitLabel",
+                            selected = qtyText.trim() == qStr,
+                            onClick = {
+                                qtyText = qStr
+                                errorText = null
+                            }
+                        )
+                    }
+                }
+
+                FatRateInputsSection(
+                    fatText = fatText,
+                    ratePerFatText = ratePerFatText,
+                    unitLabel = unitLabel,
+                    fatFieldLabel = "Default Fat (फेट)",
+                    onFatChange = {
+                        fatText = it
                         errorText = null
                     },
-                    label = { Text("Rate (₹/$unitLabel)") },
-                    placeholder = { Text("e.g. 70") },
-                    prefix = { Text("₹") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("milk_default_rate_input")
+                    onRatePerFatChange = {
+                        ratePerFatText = it
+                        errorText = null
+                    },
+                    testTagPrefix = "milk_customer"
                 )
-            }
-
-            // Quick quantity chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                quickQuantities.forEach { q ->
-                    val qStr = IndianFormatUtils.quantityToEditableString(q)
-                    QuickSelectChip(
-                        label = "$qStr $unitLabel",
-                        selected = qtyText.trim() == qStr,
-                        onClick = {
-                            qtyText = qStr
-                            errorText = null
-                        }
-                    )
-                }
-            }
-
-            // Quick rate chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                quickRatesInr.forEach { r ->
-                    val rStr = r.toString()
-                    QuickSelectChip(
-                        label = "₹$rStr/$unitLabel",
-                        selected = rateText.trim() == rStr,
-                        onClick = {
-                            rateText = rStr
-                            errorText = null
-                        }
-                    )
-                }
             }
 
             // Live Rozana Total Preview
@@ -362,10 +468,58 @@ fun AddEditMilkCustomerSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${IndianFormatUtils.formatQty(parsedQty, unitLabel)} × ${IndianFormatUtils.formatInr(parsedRatePaise)} = ${IndianFormatUtils.formatInr(dailyTotalPaise)}",
+                        text = "${IndianFormatUtils.formatQty(parsedQty, unitLabel)} × ${IndianFormatUtils.formatInr(effectiveRatePaise)} = ${IndianFormatUtils.formatInr(dailyTotalPaise)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // Auto Daily Add Switch
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (autoAddDaily) {
+                    financialColors.incomeContainer.copy(alpha = 0.7f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (autoAddDaily) financialColors.income.copy(alpha = 0.35f) else financialColors.cardBorder
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        tint = if (autoAddDaily) financialColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Roj Auto Jode (Auto Daily)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Jab tak aap Absent ya Update na karein, roj same doodh apne aap judta rahega",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = autoAddDaily,
+                        onCheckedChange = { autoAddDaily = it },
+                        modifier = Modifier.testTag("milk_customer_auto_switch")
                     )
                 }
             }
@@ -382,20 +536,52 @@ fun AddEditMilkCustomerSheet(
                 onClick = {
                     val cleanName = customerName.trim()
                     val q = IndianFormatUtils.parseQuantityInput(qtyText)
-                    val rate = IndianFormatUtils.parseRupeeInputToPaise(rateText)
-                    when {
-                        cleanName.isEmpty() -> errorText = "Customer ka naam likhein"
-                        q == null || q <= 0.0 -> errorText = "Sahi quantity ($unitLabel) daalein"
-                        rate == null || rate <= 0L -> errorText = "Sahi ₹ rate daalein"
-                        else -> onSave(
-                            editingCustomer?.id ?: 0L,
-                            cleanName,
-                            customerPhone.trim(),
-                            itemName.trim().ifBlank { "Buffalo Milk" },
-                            unitLabel.trim().ifBlank { "kg" },
-                            q,
-                            rate
-                        )
+                    if (cleanName.isEmpty()) {
+                        errorText = "Customer ka naam likhein"
+                    } else if (q == null || q <= 0.0) {
+                        errorText = "Sahi quantity ($unitLabel) daalein"
+                    } else if (pricingMode == MilkPricingMode.FAT) {
+                        val f = IndianFormatUtils.parseFatInput(fatText)
+                        val rpf = IndianFormatUtils.parseRupeeInputToPaise(ratePerFatText)
+                        when {
+                            f == null || f <= 0.0 -> errorText = "Sahi Fat daalein (jaise 8 ya 10)"
+                            rpf == null || rpf <= 0L -> errorText = "Sahi 1 Fat ka ₹ rate daalein (jaise 9)"
+                            else -> {
+                                val computedRate = IndianFormatUtils.computeFatRatePerUnitPaise(f, rpf)
+                                onSave(
+                                    editingCustomer?.id ?: 0L,
+                                    cleanName,
+                                    customerPhone.trim(),
+                                    itemName.trim().ifBlank { "Buffalo Milk" },
+                                    unitLabel.trim().ifBlank { "kg" },
+                                    q,
+                                    computedRate,
+                                    MilkPricingMode.FAT,
+                                    f,
+                                    rpf,
+                                    autoAddDaily
+                                )
+                            }
+                        }
+                    } else {
+                        val rate = IndianFormatUtils.parseRupeeInputToPaise(rateText)
+                        if (rate == null || rate <= 0L) {
+                            errorText = "Sahi ₹ rate daalein"
+                        } else {
+                            onSave(
+                                editingCustomer?.id ?: 0L,
+                                cleanName,
+                                customerPhone.trim(),
+                                itemName.trim().ifBlank { "Buffalo Milk" },
+                                unitLabel.trim().ifBlank { "kg" },
+                                q,
+                                rate,
+                                MilkPricingMode.FIXED,
+                                0.0,
+                                0L,
+                                autoAddDaily
+                            )
+                        }
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -448,7 +634,10 @@ fun EditDailyMilkSaleSheet(
         status: MilkSaleStatus,
         quantity: Double,
         ratePaise: Long,
-        note: String
+        note: String,
+        pricingMode: MilkPricingMode,
+        fatValue: Double,
+        ratePerFatPaise: Long
     ) -> Unit,
     onResetToPending: ((Long) -> Unit)? = null
 ) {
@@ -457,6 +646,9 @@ fun EditDailyMilkSaleSheet(
 
     var status by remember(existingEntry) {
         mutableStateOf(existingEntry?.status ?: MilkSaleStatus.DELIVERED)
+    }
+    var pricingMode by remember(existingEntry, customer) {
+        mutableStateOf(existingEntry?.pricingMode ?: customer.pricingMode)
     }
     var qtyText by remember(existingEntry, customer) {
         val initQty = when {
@@ -467,18 +659,36 @@ fun EditDailyMilkSaleSheet(
         mutableStateOf(IndianFormatUtils.quantityToEditableString(initQty))
     }
     var rateText by remember(existingEntry, customer) {
-        val initRate = existingEntry?.ratePaise?.takeIf { it > 0L } ?: customer.defaultRatePaise
+        val initRate = existingEntry?.ratePaise?.takeIf { it > 0L } ?: customer.effectiveDefaultRatePaise()
         mutableStateOf(IndianFormatUtils.paiseToEditableString(initRate))
+    }
+    var fatText by remember(existingEntry, customer) {
+        val initFat = existingEntry?.fatValue?.takeIf { it > 0.0 }
+            ?: customer.defaultFat.takeIf { it > 0.0 }
+            ?: 8.0
+        mutableStateOf(IndianFormatUtils.formatFat(initFat))
+    }
+    var ratePerFatText by remember(existingEntry, customer) {
+        val initRpf = existingEntry?.ratePerFatPaise?.takeIf { it > 0L }
+            ?: customer.ratePerFatPaise.takeIf { it > 0L }
+            ?: 900L
+        mutableStateOf(IndianFormatUtils.paiseToEditableString(initRpf))
     }
     var note by remember(existingEntry) { mutableStateOf(existingEntry?.note ?: "") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val parsedQty = IndianFormatUtils.parseQuantityInput(qtyText) ?: 0.0
-    val parsedRate = IndianFormatUtils.parseRupeeInputToPaise(rateText) ?: 0L
+    val parsedFat = IndianFormatUtils.parseFatInput(fatText) ?: 0.0
+    val parsedRatePerFat = IndianFormatUtils.parseRupeeInputToPaise(ratePerFatText) ?: 0L
+    val effectiveRate = if (pricingMode == MilkPricingMode.FAT) {
+        IndianFormatUtils.computeFatRatePerUnitPaise(parsedFat, parsedRatePerFat)
+    } else {
+        IndianFormatUtils.parseRupeeInputToPaise(rateText) ?: 0L
+    }
     val computedTotal = if (status == MilkSaleStatus.ABSENT) {
         0L
     } else {
-        IndianFormatUtils.computeSaleAmountPaise(parsedQty, parsedRate)
+        IndianFormatUtils.computeSaleAmountPaise(parsedQty, effectiveRate)
     }
     val dateLabel = IndianFormatUtils.formatFullDate(date.year, date.month, date.day)
 
@@ -584,10 +794,53 @@ fun EditDailyMilkSaleSheet(
             }
 
             if (status == MilkSaleStatus.DELIVERED) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                MilkPricingModeToggle(
+                    selectedMode = pricingMode,
+                    unitLabel = customer.unitLabel,
+                    onModeSelected = {
+                        pricingMode = it
+                        errorText = null
+                    },
+                    testTagPrefix = "milk_sale_pricing"
+                )
+
+                if (pricingMode == MilkPricingMode.FIXED) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = qtyText,
+                            onValueChange = {
+                                qtyText = it
+                                errorText = null
+                            },
+                            label = { Text("Qty (${customer.unitLabel})") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("milk_sale_qty_input")
+                        )
+
+                        OutlinedTextField(
+                            value = rateText,
+                            onValueChange = {
+                                rateText = it
+                                errorText = null
+                            },
+                            label = { Text("Fix Rate (₹/${customer.unitLabel})") },
+                            prefix = { Text("₹") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("milk_sale_rate_input")
+                        )
+                    }
+                } else {
                     OutlinedTextField(
                         value = qtyText,
                         onValueChange = {
@@ -599,24 +852,24 @@ fun EditDailyMilkSaleSheet(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("milk_sale_qty_input")
                     )
 
-                    OutlinedTextField(
-                        value = rateText,
-                        onValueChange = {
-                            rateText = it
+                    FatRateInputsSection(
+                        fatText = fatText,
+                        ratePerFatText = ratePerFatText,
+                        unitLabel = customer.unitLabel,
+                        fatFieldLabel = "Aaj Fat Aaye (फेट)",
+                        onFatChange = {
+                            fatText = it
                             errorText = null
                         },
-                        label = { Text("Rate (₹/${customer.unitLabel})") },
-                        prefix = { Text("₹") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("milk_sale_rate_input")
+                        onRatePerFatChange = {
+                            ratePerFatText = it
+                            errorText = null
+                        },
+                        testTagPrefix = "milk_sale"
                     )
                 }
 
@@ -631,10 +884,15 @@ fun EditDailyMilkSaleSheet(
                     QuickSelectChip(
                         label = "Same ($defaultQtyStr ${customer.unitLabel})",
                         selected = qtyText.trim() == defaultQtyStr &&
-                            rateText.trim() == IndianFormatUtils.paiseToEditableString(customer.defaultRatePaise),
+                            effectiveRate == customer.effectiveDefaultRatePaise(),
                         onClick = {
                             qtyText = defaultQtyStr
-                            rateText = IndianFormatUtils.paiseToEditableString(customer.defaultRatePaise)
+                            pricingMode = customer.pricingMode
+                            rateText = IndianFormatUtils.paiseToEditableString(customer.effectiveDefaultRatePaise())
+                            if (customer.pricingMode == MilkPricingMode.FAT && customer.defaultFat > 0.0) {
+                                fatText = IndianFormatUtils.formatFat(customer.defaultFat)
+                                ratePerFatText = IndianFormatUtils.paiseToEditableString(customer.ratePerFatPaise)
+                            }
                             errorText = null
                         }
                     )
@@ -680,11 +938,20 @@ fun EditDailyMilkSaleSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (status == MilkSaleStatus.ABSENT) "Absent Entry" else "Total Amount",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (status == MilkSaleStatus.ABSENT) "Absent Entry" else "Total Amount",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (status == MilkSaleStatus.DELIVERED && effectiveRate > 0L) {
+                            Text(
+                                text = "${IndianFormatUtils.formatQty(parsedQty, customer.unitLabel)} × ${IndianFormatUtils.formatInr(effectiveRate)}/${customer.unitLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Text(
                         text = IndianFormatUtils.formatInr(computedTotal),
                         style = MaterialTheme.typography.titleLarge,
@@ -709,14 +976,50 @@ fun EditDailyMilkSaleSheet(
             Button(
                 onClick = {
                     if (status == MilkSaleStatus.ABSENT) {
-                        onSave(MilkSaleStatus.ABSENT, 0.0, parsedRate.takeIf { it > 0L } ?: customer.defaultRatePaise, note.trim())
+                        onSave(
+                            MilkSaleStatus.ABSENT,
+                            0.0,
+                            effectiveRate.takeIf { it > 0L } ?: customer.effectiveDefaultRatePaise(),
+                            note.trim(),
+                            pricingMode,
+                            if (pricingMode == MilkPricingMode.FAT) parsedFat else 0.0,
+                            if (pricingMode == MilkPricingMode.FAT) parsedRatePerFat else 0L
+                        )
                     } else {
                         val q = IndianFormatUtils.parseQuantityInput(qtyText)
-                        val r = IndianFormatUtils.parseRupeeInputToPaise(rateText)
-                        when {
-                            q == null || q <= 0.0 -> errorText = "Sahi quantity daalein"
-                            r == null || r <= 0L -> errorText = "Sahi rate daalein"
-                            else -> onSave(MilkSaleStatus.DELIVERED, q, r, note.trim())
+                        if (q == null || q <= 0.0) {
+                            errorText = "Sahi quantity daalein"
+                        } else if (pricingMode == MilkPricingMode.FAT) {
+                            val f = IndianFormatUtils.parseFatInput(fatText)
+                            val rpf = IndianFormatUtils.parseRupeeInputToPaise(ratePerFatText)
+                            when {
+                                f == null || f <= 0.0 -> errorText = "Sahi Fat daalein"
+                                rpf == null || rpf <= 0L -> errorText = "Sahi 1 Fat ka ₹ rate daalein"
+                                else -> onSave(
+                                    MilkSaleStatus.DELIVERED,
+                                    q,
+                                    IndianFormatUtils.computeFatRatePerUnitPaise(f, rpf),
+                                    note.trim(),
+                                    MilkPricingMode.FAT,
+                                    f,
+                                    rpf
+                                )
+                            }
+                        } else {
+                            val r = IndianFormatUtils.parseRupeeInputToPaise(rateText)
+                            if (r == null || r <= 0L) {
+                                errorText = "Sahi rate daalein"
+                            } else {
+                                onSave(
+                                    MilkSaleStatus.DELIVERED,
+                                    q,
+                                    r,
+                                    note.trim(),
+                                    MilkPricingMode.FIXED,
+                                    0.0,
+                                    0L
+                                )
+                            }
                         }
                     }
                 },
@@ -751,12 +1054,13 @@ fun CustomerMonthlyMilkBillSheet(
     customer: MilkCustomer,
     initialYear: Int,
     initialMonth: Int,
+    remainingUdharPaise: Long,
     buildSummary: (MilkCustomer, Int, Int) -> CustomerMonthlyMilkSummary,
     onDismiss: () -> Unit,
     onWhatsAppBill: (CustomerMonthlyMilkSummary) -> Unit,
     onShareBill: (CustomerMonthlyMilkSummary) -> Unit,
-    onAddBillToKamai: (CustomerMonthlyMilkSummary) -> Unit,
-    onAddBillToUdhar: (CustomerMonthlyMilkSummary) -> Unit,
+    onShareExcel: (CustomerMonthlyMilkSummary) -> Unit,
+    onReceivePayment: (MilkCustomer, Long) -> Unit,
     onEditEntry: (MilkSaleEntry) -> Unit,
     onOpenPastRecord: () -> Unit
 ) {
@@ -796,8 +1100,13 @@ fun CustomerMonthlyMilkBillSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val regularRateDesc = if (customer.pricingMode == MilkPricingMode.FAT && customer.defaultFat > 0.0 && customer.ratePerFatPaise > 0L) {
+                        IndianFormatUtils.formatFatRateSummary(customer.defaultFat, customer.ratePerFatPaise, customer.unitLabel)
+                    } else {
+                        "${IndianFormatUtils.formatInr(customer.effectiveDefaultRatePaise())}/${customer.unitLabel}"
+                    }
                     Text(
-                        text = "${customer.itemName} · Regular ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} @ ${IndianFormatUtils.formatInr(customer.defaultRatePaise)}",
+                        text = "${customer.itemName} · Regular ${IndianFormatUtils.formatQty(customer.defaultQuantity, customer.unitLabel)} @ $regularRateDesc",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -892,10 +1201,31 @@ fun CustomerMonthlyMilkBillSheet(
                             )
                         }
                     }
+                    if (remainingUdharPaise > 0L) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Kul Baki Udhar (Lena Hai)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = financialColors.income
+                            )
+                            Text(
+                                text = IndianFormatUtils.formatInr(remainingUdharPaise),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = financialColors.income
+                            )
+                        }
+                    }
                 }
             }
 
-            // WhatsApp + Share buttons
+            // WhatsApp + Excel Share + Text Share buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -907,82 +1237,72 @@ fun CustomerMonthlyMilkBillSheet(
                         containerColor = Color(0xFF16A34A),
                         contentColor = Color.White
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1.2f)
+                        .weight(1f)
                         .testTag("milk_bill_whatsapp_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("WhatsApp Bill", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("WhatsApp", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                Button(
+                    onClick = { onShareExcel(summary) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .testTag("milk_bill_excel_button")
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Excel Share", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = { onShareBill(summary) },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.8f)
+                        .weight(0.75f)
                         .testTag("milk_bill_share_button")
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Share", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.Share, contentDescription = "Share bill text", modifier = Modifier.size(15.dp))
                 }
             }
 
-            // Record into Kamai or Udhar Khata
-            if (summary.totalAmountPaise > 0L) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Receive Payment -> Auto Income (Kamai)
+            if (remainingUdharPaise > 0L) {
+                Button(
+                    onClick = { onReceivePayment(customer, remainingUdharPaise) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = financialColors.income,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("milk_bill_receive_payment_button")
                 ) {
-                    OutlinedButton(
-                        onClick = { onAddBillToKamai(summary) },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("milk_bill_to_kamai_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = financialColors.income,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Kamai Me Jodein",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = financialColors.income,
-                            maxLines = 1
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { onAddBillToUdhar(summary) },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("milk_bill_to_udhar_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Groups,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Udhar Me Jodein",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Paisa Aaya / Chukta (${IndianFormatUtils.formatInr(remainingUdharPaise)}) · Income me Jode",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -1067,7 +1387,10 @@ fun CustomerMonthlyMilkBillSheet(
                                         text = if (isAbsent) {
                                             "Absent${if (entry.note.isNotBlank()) " · ${entry.note}" else ""}"
                                         } else {
-                                            "${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}${if (entry.note.isNotBlank()) " · ${entry.note}" else ""}"
+                                            val fatTag = if (entry.pricingMode == MilkPricingMode.FAT && entry.fatValue > 0.0 && entry.ratePerFatPaise > 0L) {
+                                                " (${IndianFormatUtils.formatFat(entry.fatValue)} Fat × ${IndianFormatUtils.formatInr(entry.ratePerFatPaise)})"
+                                            } else ""
+                                            "${IndianFormatUtils.formatQty(entry.quantity, entry.unitLabel)} × ${IndianFormatUtils.formatInr(entry.ratePaise)}$fatTag${if (entry.note.isNotBlank()) " · ${entry.note}" else ""}"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isAbsent) financialColors.danger else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1089,7 +1412,191 @@ fun CustomerMonthlyMilkBillSheet(
 }
 
 @Composable
-private fun QuickSelectChip(
+internal fun MilkPricingModeToggle(
+    selectedMode: MilkPricingMode,
+    unitLabel: String,
+    onModeSelected: (MilkPricingMode) -> Unit,
+    testTagPrefix: String
+) {
+    val financialColors = LocalFinancialColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Rate Hisab (Fix ya Fat Rate)",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, financialColors.cardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    MilkPricingMode.FIXED to "Fix Rate (₹/$unitLabel)",
+                    MilkPricingMode.FAT to "Fat Rate (फेट × ₹)"
+                ).forEach { (mode, label) ->
+                    val selected = selectedMode == mode
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onModeSelected(mode) }
+                            .testTag("${testTagPrefix}_${mode.id.lowercase()}")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FatRateInputsSection(
+    fatText: String,
+    ratePerFatText: String,
+    unitLabel: String,
+    fatFieldLabel: String = "Fat (फेट)",
+    onFatChange: (String) -> Unit,
+    onRatePerFatChange: (String) -> Unit,
+    testTagPrefix: String
+) {
+    val financialColors = LocalFinancialColors.current
+    val parsedFat = IndianFormatUtils.parseFatInput(fatText) ?: 0.0
+    val parsedRatePerFat = IndianFormatUtils.parseRupeeInputToPaise(ratePerFatText) ?: 0L
+    val computedRatePaise = IndianFormatUtils.computeFatRatePerUnitPaise(parsedFat, parsedRatePerFat)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = fatText,
+                onValueChange = { onFatChange(it.take(6)) },
+                label = { Text(fatFieldLabel) },
+                placeholder = { Text("e.g. 10") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${testTagPrefix}_fat_input")
+            )
+
+            OutlinedTextField(
+                value = ratePerFatText,
+                onValueChange = { onRatePerFatChange(it.take(8)) },
+                label = { Text("1 Fat Rate (₹)") },
+                placeholder = { Text("e.g. 9") },
+                prefix = { Text("₹") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${testTagPrefix}_rate_per_fat_input")
+            )
+        }
+
+        // Quick Fat chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickFatValues.forEach { f ->
+                QuickSelectChip(
+                    label = "$f Fat",
+                    selected = fatText.trim() == f,
+                    onClick = { onFatChange(f) }
+                )
+            }
+        }
+
+        // Quick 1-Fat Rate chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickRatePerFatValues.forEach { r ->
+                QuickSelectChip(
+                    label = "₹$r / Fat",
+                    selected = ratePerFatText.trim() == r,
+                    onClick = { onRatePerFatChange(r) }
+                )
+            }
+        }
+
+        // Live Auto-Calculated Rate Banner
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = financialColors.incomeContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("${testTagPrefix}_fat_computed_rate")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto Calculated Rate",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = financialColors.onIncomeContainer.copy(alpha = 0.8f)
+                    )
+                    Text(
+                        text = if (parsedFat > 0.0 && parsedRatePerFat > 0L) {
+                            "${IndianFormatUtils.formatFat(parsedFat)} Fat × ${IndianFormatUtils.formatInr(parsedRatePerFat)}"
+                        } else {
+                            "Fat aur 1 Fat ka rate daalein"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = financialColors.onIncomeContainer
+                    )
+                }
+                Text(
+                    text = "${IndianFormatUtils.formatInr(computedRatePaise)}/$unitLabel",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = financialColors.income
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickSelectChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit
@@ -1113,4 +1620,162 @@ private fun QuickSelectChip(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
         )
     }
+}
+
+@Composable
+fun MilkSettleDialog(
+    direction: MilkPaymentDirection,
+    partyName: String,
+    remainingPaise: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (amountPaise: Long, paymentMode: PaymentMode, note: String) -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val isSaleReceived = direction == MilkPaymentDirection.SALE_RECEIVED
+    val defaultAmount = remainingPaise.coerceAtLeast(0L)
+    var amountText by remember(partyName, defaultAmount) {
+        mutableStateOf(
+            if (defaultAmount > 0L) IndianFormatUtils.paiseToEditableString(defaultAmount) else ""
+        )
+    }
+    var paymentMode by remember { mutableStateOf(PaymentMode.CASH) }
+    var note by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircleOutline,
+                contentDescription = null,
+                tint = if (isSaleReceived) financialColors.income else financialColors.expense
+            )
+        },
+        title = {
+            Text(
+                text = if (isSaleReceived) "Paisa Aaya — $partyName" else "Udhar Chukta — $partyName",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSaleReceived) financialColors.incomeContainer else financialColors.expenseContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = if (isSaleReceived) {
+                                "Kul Baki (Lena Hai): ${IndianFormatUtils.formatInr(defaultAmount)}"
+                            } else {
+                                "Kul Baki (Dena Hai): ${IndianFormatUtils.formatInr(defaultAmount)}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSaleReceived) financialColors.onIncomeContainer else financialColors.onExpenseContainer
+                        )
+                        Text(
+                            text = if (isSaleReceived) {
+                                "Confirm karte hi ye paisa aapke Hisab (Income / Kamai) me auto jud jayega."
+                            } else {
+                                "Confirm karte hi ye paisa aapke Hisab (Kharcha) me auto jud jayega."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isSaleReceived) {
+                                financialColors.onIncomeContainer.copy(alpha = 0.85f)
+                            } else {
+                                financialColors.onExpenseContainer.copy(alpha = 0.85f)
+                            }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = {
+                        amountText = it
+                        errorText = null
+                    },
+                    label = { Text(if (isSaleReceived) "Kitna Paisa Aaya (₹)" else "Kitna Paisa Diya (₹)") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("milk_settle_amount_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PaymentMode.entries.forEach { mode ->
+                        val selected = paymentMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { paymentMode = mode }
+                        ) {
+                            Text(
+                                text = mode.shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(120) },
+                    label = { Text("Note (Optional)") },
+                    placeholder = { Text(if (isSaleReceived) "e.g. Mahine ka bill mila" else "e.g. Mahine ka hisab chukta") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = financialColors.danger
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val paise = IndianFormatUtils.parseRupeeInputToPaise(amountText)
+                    if (paise == null || paise <= 0L) {
+                        errorText = "Sahi ₹ amount daalein"
+                    } else {
+                        onConfirm(paise, paymentMode, note.trim())
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSaleReceived) financialColors.income else MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("milk_settle_confirm_button")
+            ) {
+                Text(if (isSaleReceived) "Save Income" else "Chukta Karein")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

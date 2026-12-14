@@ -188,3 +188,90 @@ interface ShopUdharDao {
     @Query("DELETE FROM shop_udhar_entries")
     suspend fun deleteAllShopUdhar()
 }
+
+@Dao
+interface MilkPurchaseDao {
+    @Query("SELECT * FROM milk_purchase_plans ORDER BY isActive DESC, vendorName COLLATE NOCASE ASC, id ASC")
+    fun observeAllPlans(): Flow<List<MilkPurchasePlanEntity>>
+
+    @Query("SELECT * FROM milk_purchase_plans ORDER BY id ASC")
+    suspend fun getAllPlansSnapshot(): List<MilkPurchasePlanEntity>
+
+    @Query("SELECT * FROM milk_purchase_plans WHERE id = :id LIMIT 1")
+    suspend fun getPlanById(id: Long): MilkPurchasePlanEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlan(entity: MilkPurchasePlanEntity): Long
+
+    @Update
+    suspend fun updatePlan(entity: MilkPurchasePlanEntity)
+
+    @Query("DELETE FROM milk_purchase_plans WHERE id = :id")
+    suspend fun deletePlanById(id: Long)
+
+    @Query("DELETE FROM milk_purchase_plans")
+    suspend fun deleteAllPlans()
+
+    @Query("SELECT * FROM milk_purchase_entries ORDER BY dateMillis DESC, id DESC")
+    fun observeAllEntries(): Flow<List<MilkPurchaseEntryEntity>>
+
+    @Query("SELECT * FROM milk_purchase_entries ORDER BY dateMillis DESC, id DESC")
+    suspend fun getAllEntriesSnapshot(): List<MilkPurchaseEntryEntity>
+
+    @Query("SELECT * FROM milk_purchase_entries WHERE planId = :planId AND year = :year AND month = :month AND day = :day LIMIT 1")
+    suspend fun getEntryForPlanAndDate(
+        planId: Long,
+        year: Int,
+        month: Int,
+        day: Int
+    ): MilkPurchaseEntryEntity?
+
+    @Query("SELECT * FROM milk_purchase_entries WHERE linkedTransactionId = :txId LIMIT 1")
+    suspend fun getEntryByLinkedTransactionId(txId: Long): MilkPurchaseEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEntry(entity: MilkPurchaseEntryEntity): Long
+
+    @Update
+    suspend fun updateEntry(entity: MilkPurchaseEntryEntity)
+
+    @Query("UPDATE milk_purchase_entries SET linkedTransactionId = NULL WHERE linkedTransactionId = :txId")
+    suspend fun clearLinkedTransaction(txId: Long)
+
+    @Query("DELETE FROM milk_purchase_entries WHERE planId = :planId")
+    suspend fun deleteEntriesByPlanId(planId: Long)
+
+    @Query("DELETE FROM milk_purchase_entries WHERE id = :id")
+    suspend fun deleteEntryById(id: Long)
+
+    @Query("DELETE FROM milk_purchase_entries")
+    suspend fun deleteAllEntries()
+}
+
+@Dao
+interface MilkPaymentDao {
+    @Query("SELECT * FROM milk_payments ORDER BY dateMillis DESC, id DESC")
+    fun observeAllPayments(): Flow<List<MilkPaymentEntity>>
+
+    @Query("SELECT * FROM milk_payments ORDER BY dateMillis DESC, id DESC")
+    suspend fun getAllPaymentsSnapshot(): List<MilkPaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPayment(entity: MilkPaymentEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<MilkPaymentEntity>)
+
+    @Query("UPDATE milk_payments SET linkedTransactionId = NULL WHERE linkedTransactionId = :txId")
+    suspend fun clearLinkedTransaction(txId: Long)
+
+    @Query("DELETE FROM milk_payments WHERE id = :id")
+    suspend fun deletePaymentById(id: Long)
+
+    @Query("DELETE FROM milk_payments WHERE direction = :direction AND partyId = :partyId")
+    suspend fun deletePaymentsByParty(direction: String, partyId: Long)
+
+    @Query("DELETE FROM milk_payments")
+    suspend fun deleteAllPayments()
+}
+

@@ -4,6 +4,11 @@ import com.example.model.CategoryBudget
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
 import com.example.model.MilkCustomer
+import com.example.model.MilkPayment
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPricingMode
+import com.example.model.MilkPurchaseEntry
+import com.example.model.MilkPurchasePlan
 import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
@@ -77,6 +82,11 @@ data class BackupMilkCustomerDto(
     val unitLabel: String = "kg",
     val defaultQuantity: Double = 1.0,
     val defaultRateInr: Double = 70.0,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val defaultFat: Double = 0.0,
+    val ratePerFatInr: Double = 0.0,
+    val autoAddDaily: Boolean = true,
+    val autoStartDateMillis: Long = 0L,
     val isActive: Boolean = true,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -94,6 +104,10 @@ data class BackupMilkSaleEntryDto(
     val quantity: Double = 0.0,
     val rateInr: Double = 0.0,
     val totalAmountInr: Double = 0.0,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val fatValue: Double = 0.0,
+    val ratePerFatInr: Double = 0.0,
+    val isAutoAdded: Boolean = false,
     val note: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
@@ -113,9 +127,65 @@ data class BackupShopUdharDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupMilkPurchasePlanDto(
+    val legacyId: Long = 0L,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val defaultQuantity: Double = 1.0,
+    val defaultRateInr: Double = 70.0,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val defaultFat: Double = 0.0,
+    val ratePerFatInr: Double = 0.0,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val autoAddToExpense: Boolean = true,
+    val startYear: Int = 2026,
+    val startMonth: Int = 1,
+    val startDay: Int = 1,
+    val isActive: Boolean = true,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupMilkPurchaseEntryDto(
+    val planLegacyId: Long = 0L,
+    val vendorName: String,
+    val itemName: String = "Buffalo Milk",
+    val unitLabel: String = "kg",
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val status: String = MilkSaleStatus.DELIVERED.id,
+    val quantity: Double = 0.0,
+    val rateInr: Double = 0.0,
+    val totalAmountInr: Double = 0.0,
+    val pricingMode: String = MilkPricingMode.FIXED.id,
+    val fatValue: Double = 0.0,
+    val ratePerFatInr: Double = 0.0,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val isAutoAdded: Boolean = false,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupMilkPaymentDto(
+    val direction: String = MilkPaymentDirection.SALE_RECEIVED.id,
+    val partyLegacyId: Long = 0L,
+    val partyName: String,
+    val amountInr: Double,
+    val paymentModeId: String = PaymentMode.CASH.id,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+@JsonClass(generateAdapter = true)
 data class GharKhataBackupPayload(
     val app: String = "GharKhata",
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 8,
     val currency: String = "INR",
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val transactions: List<BackupTransactionDto> = emptyList(),
@@ -124,7 +194,10 @@ data class GharKhataBackupPayload(
     val nextDayPlans: List<BackupNextDayPlanDto> = emptyList(),
     val milkCustomers: List<BackupMilkCustomerDto> = emptyList(),
     val milkSaleEntries: List<BackupMilkSaleEntryDto> = emptyList(),
-    val shopUdharEntries: List<BackupShopUdharDto> = emptyList()
+    val shopUdharEntries: List<BackupShopUdharDto> = emptyList(),
+    val milkPurchasePlans: List<BackupMilkPurchasePlanDto> = emptyList(),
+    val milkPurchaseEntries: List<BackupMilkPurchaseEntryDto> = emptyList(),
+    val milkPayments: List<BackupMilkPaymentDto> = emptyList()
 )
 
 data class ParsedBackupData(
@@ -134,7 +207,10 @@ data class ParsedBackupData(
     val nextDayPlans: List<NextDayPlanItem> = emptyList(),
     val milkCustomers: List<MilkCustomer> = emptyList(),
     val milkSaleEntries: List<MilkSaleEntry> = emptyList(),
-    val shopUdharEntries: List<ShopUdharEntry> = emptyList()
+    val shopUdharEntries: List<ShopUdharEntry> = emptyList(),
+    val milkPurchasePlans: List<MilkPurchasePlan> = emptyList(),
+    val milkPurchaseEntries: List<MilkPurchaseEntry> = emptyList(),
+    val milkPayments: List<MilkPayment> = emptyList()
 )
 
 class BackupExportManager {
@@ -148,7 +224,10 @@ class BackupExportManager {
         nextDayPlans: List<NextDayPlanItem> = emptyList(),
         milkCustomers: List<MilkCustomer> = emptyList(),
         milkSaleEntries: List<MilkSaleEntry> = emptyList(),
-        shopUdharEntries: List<ShopUdharEntry> = emptyList()
+        shopUdharEntries: List<ShopUdharEntry> = emptyList(),
+        milkPurchasePlans: List<MilkPurchasePlan> = emptyList(),
+        milkPurchaseEntries: List<MilkPurchaseEntry> = emptyList(),
+        milkPayments: List<MilkPayment> = emptyList()
     ): String {
         val payload = GharKhataBackupPayload(
             exportedAtMillis = System.currentTimeMillis(),
@@ -210,6 +289,11 @@ class BackupExportManager {
                     unitLabel = customer.unitLabel,
                     defaultQuantity = customer.defaultQuantity,
                     defaultRateInr = customer.defaultRatePaise / 100.0,
+                    pricingMode = customer.pricingMode.id,
+                    defaultFat = customer.defaultFat,
+                    ratePerFatInr = customer.ratePerFatPaise / 100.0,
+                    autoAddDaily = customer.autoAddDaily,
+                    autoStartDateMillis = customer.autoStartDateMillis,
                     isActive = customer.isActive,
                     createdAtMillis = customer.createdAtMillis
                 )
@@ -227,6 +311,10 @@ class BackupExportManager {
                     quantity = entry.quantity,
                     rateInr = entry.ratePaise / 100.0,
                     totalAmountInr = entry.totalAmountPaise / 100.0,
+                    pricingMode = entry.pricingMode.id,
+                    fatValue = entry.fatValue,
+                    ratePerFatInr = entry.ratePerFatPaise / 100.0,
+                    isAutoAdded = entry.isAutoAdded,
                     note = entry.note,
                     createdAtMillis = entry.createdAtMillis
                 )
@@ -243,6 +331,62 @@ class BackupExportManager {
                     day = entry.day,
                     note = entry.note,
                     createdAtMillis = entry.createdAtMillis
+                )
+            },
+            milkPurchasePlans = milkPurchasePlans.map { plan ->
+                BackupMilkPurchasePlanDto(
+                    legacyId = plan.id,
+                    vendorName = plan.vendorName,
+                    itemName = plan.itemName,
+                    unitLabel = plan.unitLabel,
+                    defaultQuantity = plan.defaultQuantity,
+                    defaultRateInr = plan.defaultRatePaise / 100.0,
+                    pricingMode = plan.pricingMode.id,
+                    defaultFat = plan.defaultFat,
+                    ratePerFatInr = plan.ratePerFatPaise / 100.0,
+                    paymentModeId = plan.paymentMode.id,
+                    autoAddToExpense = plan.autoAddToExpense,
+                    startYear = plan.startYear,
+                    startMonth = plan.startMonth,
+                    startDay = plan.startDay,
+                    isActive = plan.isActive,
+                    createdAtMillis = plan.createdAtMillis
+                )
+            },
+            milkPurchaseEntries = milkPurchaseEntries.map { entry ->
+                BackupMilkPurchaseEntryDto(
+                    planLegacyId = entry.planId,
+                    vendorName = entry.vendorName,
+                    itemName = entry.itemName,
+                    unitLabel = entry.unitLabel,
+                    year = entry.year,
+                    month = entry.month,
+                    day = entry.day,
+                    status = entry.status.id,
+                    quantity = entry.quantity,
+                    rateInr = entry.ratePaise / 100.0,
+                    totalAmountInr = entry.totalAmountPaise / 100.0,
+                    pricingMode = entry.pricingMode.id,
+                    fatValue = entry.fatValue,
+                    ratePerFatInr = entry.ratePerFatPaise / 100.0,
+                    paymentModeId = entry.paymentMode.id,
+                    isAutoAdded = entry.isAutoAdded,
+                    note = entry.note,
+                    createdAtMillis = entry.createdAtMillis
+                )
+            },
+            milkPayments = milkPayments.map { payment ->
+                BackupMilkPaymentDto(
+                    direction = payment.direction.id,
+                    partyLegacyId = payment.partyId,
+                    partyName = payment.partyName,
+                    amountInr = payment.amountPaise / 100.0,
+                    paymentModeId = payment.paymentMode.id,
+                    year = payment.year,
+                    month = payment.month,
+                    day = payment.day,
+                    note = payment.note,
+                    createdAtMillis = payment.createdAtMillis
                 )
             }
         )
@@ -354,6 +498,13 @@ class BackupExportManager {
                 val safeRatePaise = if (dto.defaultRateInr.isFinite() && dto.defaultRateInr >= 0.0) {
                     (dto.defaultRateInr * 100.0).roundToLong()
                 } else 0L
+                val pricingMode = MilkPricingMode.fromId(dto.pricingMode)
+                val safeFat = if (dto.defaultFat.isFinite() && dto.defaultFat > 0.0) {
+                    (dto.defaultFat * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePerFatPaise = if (dto.ratePerFatInr.isFinite() && dto.ratePerFatInr >= 0.0) {
+                    (dto.ratePerFatInr * 100.0).roundToLong()
+                } else 0L
                 MilkCustomer(
                     id = dto.legacyId,
                     customerName = cleanName,
@@ -362,6 +513,11 @@ class BackupExportManager {
                     unitLabel = dto.unitLabel.trim().ifBlank { "kg" }.take(16),
                     defaultQuantity = safeQty,
                     defaultRatePaise = safeRatePaise,
+                    pricingMode = pricingMode,
+                    defaultFat = safeFat,
+                    ratePerFatPaise = safeRatePerFatPaise,
+                    autoAddDaily = dto.autoAddDaily,
+                    autoStartDateMillis = dto.autoStartDateMillis.coerceAtLeast(0L),
                     isActive = dto.isActive,
                     createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
                 )
@@ -390,6 +546,13 @@ class BackupExportManager {
                 } else {
                     IndianFormatUtils.computeSaleAmountPaise(safeQty, safeRatePaise)
                 }
+                val pricingMode = MilkPricingMode.fromId(dto.pricingMode)
+                val safeFat = if (dto.fatValue.isFinite() && dto.fatValue > 0.0) {
+                    (dto.fatValue * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePerFatPaise = if (dto.ratePerFatInr.isFinite() && dto.ratePerFatInr >= 0.0) {
+                    (dto.ratePerFatInr * 100.0).roundToLong()
+                } else 0L
                 MilkSaleEntry(
                     id = 0L,
                     customerId = dto.customerLegacyId,
@@ -404,6 +567,10 @@ class BackupExportManager {
                     quantity = safeQty,
                     ratePaise = safeRatePaise,
                     totalAmountPaise = safeTotalPaise,
+                    pricingMode = pricingMode,
+                    fatValue = safeFat,
+                    ratePerFatPaise = safeRatePerFatPaise,
+                    isAutoAdded = dto.isAutoAdded,
                     note = dto.note.trim().take(160),
                     createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
                 )
@@ -432,6 +599,126 @@ class BackupExportManager {
                 )
             }
 
+            val parsedMilkPurchasePlans = payload.milkPurchasePlans.mapNotNull { dto ->
+                val cleanVendor = dto.vendorName.trim().take(80)
+                if (cleanVendor.isEmpty()) return@mapNotNull null
+                val safeQty = if (dto.defaultQuantity.isFinite() && dto.defaultQuantity > 0.0) {
+                    (dto.defaultQuantity * 100.0).roundToLong() / 100.0
+                } else 1.0
+                val safeRatePaise = if (dto.defaultRateInr.isFinite() && dto.defaultRateInr >= 0.0) {
+                    (dto.defaultRateInr * 100.0).roundToLong()
+                } else 0L
+                val pricingMode = MilkPricingMode.fromId(dto.pricingMode)
+                val safeFat = if (dto.defaultFat.isFinite() && dto.defaultFat > 0.0) {
+                    (dto.defaultFat * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePerFatPaise = if (dto.ratePerFatInr.isFinite() && dto.ratePerFatInr >= 0.0) {
+                    (dto.ratePerFatInr * 100.0).roundToLong()
+                } else 0L
+                val safeYear = dto.startYear.coerceIn(1990, 2100)
+                val safeMonth = dto.startMonth.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.startDay.coerceIn(1, maxDay)
+                MilkPurchasePlan(
+                    id = dto.legacyId,
+                    vendorName = cleanVendor,
+                    itemName = dto.itemName.trim().ifBlank { "Buffalo Milk" }.take(60),
+                    unitLabel = dto.unitLabel.trim().ifBlank { "kg" }.take(16),
+                    defaultQuantity = safeQty,
+                    defaultRatePaise = safeRatePaise,
+                    pricingMode = pricingMode,
+                    defaultFat = safeFat,
+                    ratePerFatPaise = safeRatePerFatPaise,
+                    paymentMode = PaymentMode.fromId(dto.paymentModeId),
+                    autoAddToExpense = dto.autoAddToExpense,
+                    startYear = safeYear,
+                    startMonth = safeMonth,
+                    startDay = safeDay,
+                    startDateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    isActive = dto.isActive,
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
+            val parsedMilkPurchaseEntries = payload.milkPurchaseEntries.mapNotNull { dto ->
+                val cleanVendor = dto.vendorName.trim().take(80)
+                if (cleanVendor.isEmpty()) return@mapNotNull null
+                val safeYear = dto.year.coerceIn(1990, 2100)
+                val safeMonth = dto.month.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.day.coerceIn(1, maxDay)
+                val status = MilkSaleStatus.fromId(dto.status)
+                val safeQty = if (status == MilkSaleStatus.ABSENT) {
+                    0.0
+                } else if (dto.quantity.isFinite() && dto.quantity > 0.0) {
+                    (dto.quantity * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePaise = if (dto.rateInr.isFinite() && dto.rateInr >= 0.0) {
+                    (dto.rateInr * 100.0).roundToLong()
+                } else 0L
+                val safeTotalPaise = if (status == MilkSaleStatus.ABSENT) {
+                    0L
+                } else if (dto.totalAmountInr.isFinite() && dto.totalAmountInr >= 0.0) {
+                    (dto.totalAmountInr * 100.0).roundToLong()
+                } else {
+                    IndianFormatUtils.computeSaleAmountPaise(safeQty, safeRatePaise)
+                }
+                val pricingMode = MilkPricingMode.fromId(dto.pricingMode)
+                val safeFat = if (dto.fatValue.isFinite() && dto.fatValue > 0.0) {
+                    (dto.fatValue * 100.0).roundToLong() / 100.0
+                } else 0.0
+                val safeRatePerFatPaise = if (dto.ratePerFatInr.isFinite() && dto.ratePerFatInr >= 0.0) {
+                    (dto.ratePerFatInr * 100.0).roundToLong()
+                } else 0L
+                MilkPurchaseEntry(
+                    id = 0L,
+                    planId = dto.planLegacyId,
+                    vendorName = cleanVendor,
+                    itemName = dto.itemName.trim().ifBlank { "Buffalo Milk" }.take(60),
+                    unitLabel = dto.unitLabel.trim().ifBlank { "kg" }.take(16),
+                    year = safeYear,
+                    month = safeMonth,
+                    day = safeDay,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    status = status,
+                    quantity = safeQty,
+                    ratePaise = safeRatePaise,
+                    totalAmountPaise = safeTotalPaise,
+                    pricingMode = pricingMode,
+                    fatValue = safeFat,
+                    ratePerFatPaise = safeRatePerFatPaise,
+                    paymentMode = PaymentMode.fromId(dto.paymentModeId),
+                    linkedTransactionId = null,
+                    isAutoAdded = dto.isAutoAdded,
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
+            val parsedMilkPayments = payload.milkPayments.mapNotNull { dto ->
+                val cleanParty = dto.partyName.trim().take(80)
+                if (cleanParty.isEmpty() || !dto.amountInr.isFinite() || dto.amountInr <= 0.0) return@mapNotNull null
+                val safeYear = dto.year.coerceIn(1990, 2100)
+                val safeMonth = dto.month.coerceIn(1, 12)
+                val maxDay = IndianFormatUtils.daysInMonth(safeYear, safeMonth)
+                val safeDay = dto.day.coerceIn(1, maxDay)
+                MilkPayment(
+                    id = 0L,
+                    direction = MilkPaymentDirection.fromId(dto.direction),
+                    partyId = dto.partyLegacyId,
+                    partyName = cleanParty,
+                    amountPaise = (dto.amountInr * 100.0).roundToLong().coerceAtLeast(1L),
+                    paymentMode = PaymentMode.fromId(dto.paymentModeId),
+                    year = safeYear,
+                    month = safeMonth,
+                    day = safeDay,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(safeYear, safeMonth, safeDay),
+                    linkedTransactionId = null,
+                    note = dto.note.trim().take(160),
+                    createdAtMillis = if (dto.createdAtMillis > 0L) dto.createdAtMillis else System.currentTimeMillis()
+                )
+            }
+
             ParsedBackupData(
                 transactions = parsedTransactions,
                 budgets = parsedBudgets,
@@ -439,7 +726,10 @@ class BackupExportManager {
                 nextDayPlans = parsedPlans,
                 milkCustomers = parsedMilkCustomers,
                 milkSaleEntries = parsedMilkSales,
-                shopUdharEntries = parsedShopUdhar
+                shopUdharEntries = parsedShopUdhar,
+                milkPurchasePlans = parsedMilkPurchasePlans,
+                milkPurchaseEntries = parsedMilkPurchaseEntries,
+                milkPayments = parsedMilkPayments
             )
         }
     }

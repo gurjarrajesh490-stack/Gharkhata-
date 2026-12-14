@@ -2,11 +2,17 @@ package com.example
 
 import com.example.data.export.BackupExportManager
 import com.example.model.CategoryBudget
+import com.example.model.CustomerMonthlyMilkSummary
 import com.example.model.DateFilterPreset
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
 import com.example.model.HouseholdCategory
 import com.example.model.MilkCustomer
+import com.example.model.MilkPayment
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkPricingMode
+import com.example.model.MilkPurchaseEntry
+import com.example.model.MilkPurchasePlan
 import com.example.model.MilkSaleEntry
 import com.example.model.MilkSaleStatus
 import com.example.model.NextDayPlanItem
@@ -16,7 +22,9 @@ import com.example.model.ShopUdharType
 import com.example.model.TransactionType
 import com.example.model.UdharEntry
 import com.example.model.UdharType
+import com.example.model.VendorMonthlyMilkPurchaseSummary
 import com.example.ui.FinanceViewModel
+import com.example.util.ExcelShareHelper
 import com.example.util.IndianFormatUtils
 import com.example.util.WhatsAppHelper
 import com.example.util.YmdDate
@@ -352,5 +360,406 @@ class IndianFormatAndBackupTest {
         assertEquals(TransactionType.INCOME, HouseholdCategory.MILK_SALES_INCOME.type)
         assertEquals("Milk Bech", HouseholdCategory.MILK_SALES_INCOME.shortName)
     }
+
+    @Test
+    fun milkPurchaseBackup_roundTripsCleanly() {
+        val manager = BackupExportManager()
+        val plans = listOf(
+            MilkPurchasePlan(
+                id = 7L,
+                vendorName = "Ramesh Doodhwala",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                defaultQuantity = 2.0,
+                defaultRatePaise = 7_000L,
+                paymentMode = PaymentMode.CASH,
+                autoAddToExpense = true,
+                startYear = 2026,
+                startMonth = 12,
+                startDay = 1,
+                startDateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 1)
+            )
+        )
+        val entries = listOf(
+            MilkPurchaseEntry(
+                id = 1L,
+                planId = 7L,
+                vendorName = "Ramesh Doodhwala",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                status = MilkSaleStatus.DELIVERED,
+                quantity = 1.5,
+                ratePaise = 7_000L,
+                totalAmountPaise = 10_500L,
+                paymentMode = PaymentMode.UPI,
+                isAutoAdded = false,
+                note = "Kam liya"
+            ),
+            MilkPurchaseEntry(
+                id = 2L,
+                planId = 7L,
+                vendorName = "Ramesh Doodhwala",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 15,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 15),
+                status = MilkSaleStatus.ABSENT,
+                quantity = 0.0,
+                ratePaise = 7_000L,
+                totalAmountPaise = 0L,
+                paymentMode = PaymentMode.CASH,
+                isAutoAdded = false,
+                note = "Gaon gaye"
+            )
+        )
+
+        val json = manager.exportToJson(
+            transactions = emptyList(),
+            budgets = emptyList(),
+            milkPurchasePlans = plans,
+            milkPurchaseEntries = entries
+        )
+        val restored = manager.parseFromJson(json).getOrThrow()
+
+        assertEquals(1, restored.milkPurchasePlans.size)
+        assertEquals("Ramesh Doodhwala", restored.milkPurchasePlans[0].vendorName)
+        assertTrue(restored.milkPurchasePlans[0].autoAddToExpense)
+        assertEquals(2.0, restored.milkPurchasePlans[0].defaultQuantity, 0.001)
+        assertEquals(2, restored.milkPurchaseEntries.size)
+        assertEquals(10_500L, restored.milkPurchaseEntries[0].totalAmountPaise)
+        assertEquals(MilkSaleStatus.ABSENT, restored.milkPurchaseEntries[1].status)
+        assertEquals(0L, restored.milkPurchaseEntries[1].totalAmountPaise)
+    }
+
+    @Test
+    fun fatRateAutoCalculationAndBackupV7_roundTripsCleanly() {
+        // 1 Fat = ₹9 (900 paise), 10 Fat => ₹90/kg (9000 paise)
+        assertEquals(9_000L, IndianFormatUtils.computeFatRatePerUnitPaise(10.0, 900L))
+        // 6.5 Fat × ₹9 => ₹58.50/kg (5850 paise)
+        assertEquals(5_850L, IndianFormatUtils.computeFatRatePerUnitPaise(6.5, 900L))
+        // 2 kg × ₹90/kg => ₹180 (18000 paise)
+        assertEquals(18_000L, IndianFormatUtils.computeSaleAmountPaise(2.0, 9_000L))
+        assertEquals("10 Fat × ₹9 = ₹90/kg", IndianFormatUtils.formatFatRateSummary(10.0, 900L, "kg"))
+        assertEquals("6.5", IndianFormatUtils.formatFat(6.5))
+        assertEquals(8.5, IndianFormatUtils.parseFatInput("8.5") ?: 0.0, 0.001)
+
+        val manager = BackupExportManager()
+        val fatCustomers = listOf(
+            MilkCustomer(
+                id = 21L,
+                customerName = "Suresh Dairy",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                defaultQuantity = 2.0,
+                defaultRatePaise = 9_000L,
+                pricingMode = MilkPricingMode.FAT,
+                defaultFat = 10.0,
+                ratePerFatPaise = 900L,
+                autoAddDaily = true,
+                autoStartDateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 10)
+            )
+        )
+        assertEquals(9_000L, fatCustomers[0].effectiveDefaultRatePaise())
+
+        val fatSales = listOf(
+            MilkSaleEntry(
+                id = 101L,
+                customerId = 21L,
+                customerName = "Suresh Dairy",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                status = MilkSaleStatus.DELIVERED,
+                quantity = 2.0,
+                ratePaise = 9_000L,
+                pricingMode = MilkPricingMode.FAT,
+                fatValue = 10.0,
+                ratePerFatPaise = 900L,
+                isAutoAdded = true,
+                totalAmountPaise = 18_000L,
+                note = "Auto"
+            )
+        )
+        val fatPlans = listOf(
+            MilkPurchasePlan(
+                id = 31L,
+                vendorName = "Kisan Dairy",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                defaultQuantity = 1.5,
+                defaultRatePaise = 5_850L,
+                pricingMode = MilkPricingMode.FAT,
+                defaultFat = 6.5,
+                ratePerFatPaise = 900L,
+                paymentMode = PaymentMode.CASH,
+                autoAddToExpense = true,
+                startYear = 2026,
+                startMonth = 12,
+                startDay = 10,
+                startDateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 10)
+            )
+        )
+        assertEquals(5_850L, fatPlans[0].effectiveDefaultRatePaise())
+
+        val fatPurchaseEntries = listOf(
+            MilkPurchaseEntry(
+                id = 201L,
+                planId = 31L,
+                vendorName = "Kisan Dairy",
+                itemName = "Buffalo Milk",
+                unitLabel = "kg",
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                status = MilkSaleStatus.DELIVERED,
+                quantity = 1.5,
+                ratePaise = 5_850L,
+                pricingMode = MilkPricingMode.FAT,
+                fatValue = 6.5,
+                ratePerFatPaise = 900L,
+                totalAmountPaise = 8_775L,
+                paymentMode = PaymentMode.CASH,
+                isAutoAdded = true
+            )
+        )
+
+        val json = manager.exportToJson(
+            transactions = emptyList(),
+            budgets = emptyList(),
+            milkCustomers = fatCustomers,
+            milkSaleEntries = fatSales,
+            milkPurchasePlans = fatPlans,
+            milkPurchaseEntries = fatPurchaseEntries
+        )
+        val restored = manager.parseFromJson(json).getOrThrow()
+
+        val rCustomer = restored.milkCustomers[0]
+        assertEquals(MilkPricingMode.FAT, rCustomer.pricingMode)
+        assertEquals(10.0, rCustomer.defaultFat, 0.001)
+        assertEquals(900L, rCustomer.ratePerFatPaise)
+        assertTrue(rCustomer.autoAddDaily)
+
+        val rSale = restored.milkSaleEntries[0]
+        assertEquals(MilkPricingMode.FAT, rSale.pricingMode)
+        assertEquals(10.0, rSale.fatValue, 0.001)
+        assertEquals(900L, rSale.ratePerFatPaise)
+        assertTrue(rSale.isAutoAdded)
+        assertEquals(18_000L, rSale.totalAmountPaise)
+
+        val rPlan = restored.milkPurchasePlans[0]
+        assertEquals(MilkPricingMode.FAT, rPlan.pricingMode)
+        assertEquals(6.5, rPlan.defaultFat, 0.001)
+        assertEquals(900L, rPlan.ratePerFatPaise)
+
+        val rPurchase = restored.milkPurchaseEntries[0]
+        assertEquals(MilkPricingMode.FAT, rPurchase.pricingMode)
+        assertEquals(6.5, rPurchase.fatValue, 0.001)
+        assertEquals(900L, rPurchase.ratePerFatPaise)
+        assertTrue(rPurchase.isAutoAdded)
+        assertEquals(8_775L, rPurchase.totalAmountPaise)
+    }
+
+    @Test
+    fun excelShareHelper_buildsCustomerAndVendorCsvWithDateMatraRateKulPrice() {
+        val customer = MilkCustomer(
+            id = 10L,
+            customerName = "Ramesh Ji",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            defaultQuantity = 2.0,
+            defaultRatePaise = 9_000L,
+            pricingMode = MilkPricingMode.FAT,
+            defaultFat = 10.0,
+            ratePerFatPaise = 900L
+        )
+        val customerSummary = CustomerMonthlyMilkSummary(
+            customer = customer,
+            year = 2026,
+            month = 12,
+            entries = listOf(
+                MilkSaleEntry(
+                    id = 1L,
+                    customerId = 10L,
+                    customerName = "Ramesh Ji",
+                    itemName = "Buffalo Milk",
+                    unitLabel = "kg",
+                    year = 2026,
+                    month = 12,
+                    day = 14,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                    status = MilkSaleStatus.DELIVERED,
+                    quantity = 2.0,
+                    ratePaise = 9_000L,
+                    pricingMode = MilkPricingMode.FAT,
+                    fatValue = 10.0,
+                    ratePerFatPaise = 900L,
+                    totalAmountPaise = 18_000L,
+                    note = "Subah"
+                ),
+                MilkSaleEntry(
+                    id = 2L,
+                    customerId = 10L,
+                    customerName = "Ramesh Ji",
+                    itemName = "Buffalo Milk",
+                    unitLabel = "kg",
+                    year = 2026,
+                    month = 12,
+                    day = 15,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 15),
+                    status = MilkSaleStatus.ABSENT,
+                    quantity = 0.0,
+                    ratePaise = 9_000L,
+                    totalAmountPaise = 0L,
+                    note = "Gaon gaye"
+                )
+            ),
+            presentDays = 1,
+            absentDays = 1,
+            totalQuantity = 2.0,
+            totalAmountPaise = 18_000L
+        )
+
+        val saleCsv = ExcelShareHelper.buildMilkCustomerExcelCsv(
+            summary = customerSummary,
+            allTimeRemainingPaise = 18_000L,
+            monthReceivedPaise = 5_000L
+        )
+        assertTrue(saleCsv.startsWith("\uFEFF"))
+        assertTrue(saleCsv.contains("Date (तारीख),Matra (मात्रा),Rate (दर),Kul Price (कुल कीमत),Status / Note"))
+        assertTrue(saleCsv.contains("14 Dec 2026"))
+        assertTrue(saleCsv.contains("2 kg"))
+        assertTrue(saleCsv.contains("10 Fat x ₹9"))
+        assertTrue(saleCsv.contains("₹180"))
+        assertTrue(saleCsv.contains("Absent - Gaon gaye"))
+        assertTrue(saleCsv.contains("₹0"))
+        assertTrue(saleCsv.contains("Is Mahine Jama (Received)"))
+        assertTrue(saleCsv.contains("Kul Baki Udhar (Lena Hai)"))
+
+        val plan = MilkPurchasePlan(
+            id = 20L,
+            vendorName = "Kisan Dairy",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            defaultQuantity = 1.5,
+            defaultRatePaise = 7_000L,
+            paymentMode = PaymentMode.CASH,
+            autoAddToExpense = true,
+            startYear = 2026,
+            startMonth = 12,
+            startDay = 1,
+            startDateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 1)
+        )
+        val vendorSummary = VendorMonthlyMilkPurchaseSummary(
+            plan = plan,
+            year = 2026,
+            month = 12,
+            entries = listOf(
+                MilkPurchaseEntry(
+                    id = 5L,
+                    planId = 20L,
+                    vendorName = "Kisan Dairy",
+                    itemName = "Buffalo Milk",
+                    unitLabel = "kg",
+                    year = 2026,
+                    month = 12,
+                    day = 14,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                    status = MilkSaleStatus.DELIVERED,
+                    quantity = 1.5,
+                    ratePaise = 7_000L,
+                    totalAmountPaise = 10_500L,
+                    paymentMode = PaymentMode.CASH
+                )
+            ),
+            presentDays = 1,
+            absentDays = 0,
+            totalQuantity = 1.5,
+            totalAmountPaise = 10_500L
+        )
+
+        val purchaseCsv = ExcelShareHelper.buildMilkVendorExcelCsv(
+            summary = vendorSummary,
+            allTimeRemainingPaise = 10_500L,
+            monthPaidPaise = 0L
+        )
+        assertTrue(purchaseCsv.startsWith("\uFEFF"))
+        assertTrue(purchaseCsv.contains("GharKhata — Doodh Kharid Hisab"))
+        assertTrue(purchaseCsv.contains("Date (तारीख),Matra (मात्रा),Rate (दर),Kul Price (कुल कीमत),Status / Note"))
+        assertTrue(purchaseCsv.contains("1.5 kg"))
+        assertTrue(purchaseCsv.contains("₹70/kg"))
+        assertTrue(purchaseCsv.contains("₹105"))
+        assertTrue(purchaseCsv.contains("Kul Baki Udhar (Dena Hai)"))
+
+        assertEquals(
+            "DoodhBech_Ramesh_Ji_Dec_2026.csv",
+            ExcelShareHelper.buildSafeExcelFileName("DoodhBech", "Ramesh Ji", 2026, 12)
+        )
+    }
+
+    @Test
+    fun backupV8_roundTripsMilkPaymentsCleanly() {
+        val manager = BackupExportManager()
+        val payments = listOf(
+            MilkPayment(
+                id = 1L,
+                direction = MilkPaymentDirection.SALE_RECEIVED,
+                partyId = 10L,
+                partyName = "Ramesh Ji",
+                amountPaise = 500_00L,
+                paymentMode = PaymentMode.UPI,
+                year = 2026,
+                month = 12,
+                day = 14,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+                note = "Mahine ka bill mila",
+                linkedTransactionId = 99L
+            ),
+            MilkPayment(
+                id = 2L,
+                direction = MilkPaymentDirection.PURCHASE_PAID,
+                partyId = 20L,
+                partyName = "Kisan Dairy",
+                amountPaise = 1_200_00L,
+                paymentMode = PaymentMode.CASH,
+                year = 2026,
+                month = 12,
+                day = 15,
+                dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 15),
+                note = "Chukta",
+                linkedTransactionId = 100L
+            )
+        )
+
+        val json = manager.exportToJson(
+            transactions = emptyList(),
+            budgets = emptyList(),
+            milkPayments = payments
+        )
+        val restored = manager.parseFromJson(json).getOrThrow()
+
+        assertEquals(2, restored.milkPayments.size)
+        assertEquals(MilkPaymentDirection.SALE_RECEIVED, restored.milkPayments[0].direction)
+        assertEquals("Ramesh Ji", restored.milkPayments[0].partyName)
+        assertEquals(500_00L, restored.milkPayments[0].amountPaise)
+        assertEquals(PaymentMode.UPI, restored.milkPayments[0].paymentMode)
+        assertEquals(null, restored.milkPayments[0].linkedTransactionId)
+
+        assertEquals(MilkPaymentDirection.PURCHASE_PAID, restored.milkPayments[1].direction)
+        assertEquals("Kisan Dairy", restored.milkPayments[1].partyName)
+        assertEquals(1_200_00L, restored.milkPayments[1].amountPaise)
+        assertEquals(PaymentMode.CASH, restored.milkPayments[1].paymentMode)
+    }
 }
+
+
 

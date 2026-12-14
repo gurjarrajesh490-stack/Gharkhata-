@@ -15,9 +15,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NextDayPlanEntity::class,
         MilkCustomerEntity::class,
         MilkSaleEntryEntity::class,
-        ShopUdharEntryEntity::class
+        ShopUdharEntryEntity::class,
+        MilkPurchasePlanEntity::class,
+        MilkPurchaseEntryEntity::class,
+        MilkPaymentEntity::class
     ],
-    version = 5,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun nextDayPlanDao(): NextDayPlanDao
     abstract fun milkSalesDao(): MilkSalesDao
     abstract fun shopUdharDao(): ShopUdharDao
+    abstract fun milkPurchaseDao(): MilkPurchaseDao
+    abstract fun milkPaymentDao(): MilkPaymentDao
 
     companion object {
         @Volatile
@@ -156,6 +161,110 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `milk_purchase_plans` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `vendorName` TEXT NOT NULL,
+                        `itemName` TEXT NOT NULL,
+                        `unitLabel` TEXT NOT NULL,
+                        `defaultQuantity` REAL NOT NULL,
+                        `defaultRatePaise` INTEGER NOT NULL,
+                        `paymentModeId` TEXT NOT NULL,
+                        `autoAddToExpense` INTEGER NOT NULL,
+                        `startYear` INTEGER NOT NULL,
+                        `startMonth` INTEGER NOT NULL,
+                        `startDay` INTEGER NOT NULL,
+                        `startDateMillis` INTEGER NOT NULL,
+                        `isActive` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_purchase_plans_vendorName` ON `milk_purchase_plans` (`vendorName`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `milk_purchase_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `planId` INTEGER NOT NULL,
+                        `vendorName` TEXT NOT NULL,
+                        `itemName` TEXT NOT NULL,
+                        `unitLabel` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `day` INTEGER NOT NULL,
+                        `dateMillis` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `ratePaise` INTEGER NOT NULL,
+                        `totalAmountPaise` INTEGER NOT NULL,
+                        `paymentModeId` TEXT NOT NULL,
+                        `linkedTransactionId` INTEGER,
+                        `isAutoAdded` INTEGER NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_milk_purchase_entries_planId_year_month_day` ON `milk_purchase_entries` (`planId`, `year`, `month`, `day`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_purchase_entries_dateMillis` ON `milk_purchase_entries` (`dateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_purchase_entries_linkedTransactionId` ON `milk_purchase_entries` (`linkedTransactionId`)")
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `milk_customers` ADD COLUMN `pricingMode` TEXT NOT NULL DEFAULT 'FIXED'")
+                db.execSQL("ALTER TABLE `milk_customers` ADD COLUMN `defaultFat` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `milk_customers` ADD COLUMN `ratePerFatPaise` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `milk_customers` ADD COLUMN `autoAddDaily` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `milk_customers` ADD COLUMN `autoStartDateMillis` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE `milk_sale_entries` ADD COLUMN `pricingMode` TEXT NOT NULL DEFAULT 'FIXED'")
+                db.execSQL("ALTER TABLE `milk_sale_entries` ADD COLUMN `fatValue` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `milk_sale_entries` ADD COLUMN `ratePerFatPaise` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `milk_sale_entries` ADD COLUMN `isAutoAdded` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE `milk_purchase_plans` ADD COLUMN `pricingMode` TEXT NOT NULL DEFAULT 'FIXED'")
+                db.execSQL("ALTER TABLE `milk_purchase_plans` ADD COLUMN `defaultFat` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `milk_purchase_plans` ADD COLUMN `ratePerFatPaise` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE `milk_purchase_entries` ADD COLUMN `pricingMode` TEXT NOT NULL DEFAULT 'FIXED'")
+                db.execSQL("ALTER TABLE `milk_purchase_entries` ADD COLUMN `fatValue` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `milk_purchase_entries` ADD COLUMN `ratePerFatPaise` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `milk_payments` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `direction` TEXT NOT NULL,
+                        `partyId` INTEGER NOT NULL,
+                        `partyName` TEXT NOT NULL,
+                        `amountPaise` INTEGER NOT NULL,
+                        `paymentModeId` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `day` INTEGER NOT NULL,
+                        `dateMillis` INTEGER NOT NULL,
+                        `linkedTransactionId` INTEGER,
+                        `note` TEXT NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_payments_direction_partyId` ON `milk_payments` (`direction`, `partyId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_payments_dateMillis` ON `milk_payments` (`dateMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_milk_payments_linkedTransactionId` ON `milk_payments` (`linkedTransactionId`)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -163,7 +272,15 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "gharkhata_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

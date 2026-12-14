@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -63,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.CustomerUdharSummary
 import com.example.model.DateFilterRange
+import com.example.model.MilkPaymentDirection
+import com.example.model.MilkUdharPartySummary
 import com.example.model.ShopUdharEntry
 import com.example.model.ShopUdharFilter
 import com.example.model.ShopUdharSummary
@@ -100,6 +103,9 @@ fun UdharScreen(
     onSettleShop: (ShopUdharSummary) -> Unit,
     onShareAllShopUdhar: () -> Unit,
     onShareShopUdhar: (ShopUdharSummary) -> Unit,
+    onOpenMilkSales: () -> Unit,
+    onOpenMilkPurchase: () -> Unit,
+    onSettleMilkParty: (MilkUdharPartySummary) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expandedCustomerKey by remember { mutableStateOf<String?>(null) }
@@ -157,7 +163,11 @@ fun UdharScreen(
                     )
                 }
 
-                if (uiState.allCustomerUdharSummaries.isNotEmpty() || uiState.allShopUdharSummaries.isNotEmpty()) {
+                if (uiState.allCustomerUdharSummaries.isNotEmpty() ||
+                    uiState.allShopUdharSummaries.isNotEmpty() ||
+                    uiState.syncedMilkSaleUdharForCustomerTab.isNotEmpty() ||
+                    uiState.syncedMilkPurchaseUdharForCustomerTab.isNotEmpty()
+                ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -193,7 +203,10 @@ fun UdharScreen(
                 toReceivePaise = uiState.totalUdharToReceivePaise,
                 toGivePaise = uiState.totalUdharToGivePaise,
                 netBalancePaise = uiState.netUdharBalancePaise,
-                customerCount = uiState.allCustomerUdharSummaries.size + uiState.allShopUdharSummaries.size,
+                customerCount = uiState.allCustomerUdharSummaries.size +
+                    uiState.allShopUdharSummaries.size +
+                    uiState.syncedMilkSaleUdharForCustomerTab.size +
+                    uiState.syncedMilkPurchaseUdharForCustomerTab.size,
                 activeDateFilterLabel = uiState.udharDateFilter?.label
             )
         }
@@ -256,7 +269,9 @@ fun UdharScreen(
         }
 
         val noUdharMatches = uiState.filteredCustomerUdharSummaries.isEmpty() &&
-            uiState.syncedShopUdharForCustomerTab.isEmpty()
+            uiState.syncedShopUdharForCustomerTab.isEmpty() &&
+            uiState.syncedMilkSaleUdharForCustomerTab.isEmpty() &&
+            uiState.syncedMilkPurchaseUdharForCustomerTab.isEmpty()
 
         if (noUdharMatches) {
             item(key = "udhar_empty") {
@@ -273,6 +288,76 @@ fun UdharScreen(
                 )
             }
         } else {
+            if (uiState.syncedMilkSaleUdharForCustomerTab.isNotEmpty()) {
+                item(key = "synced_milk_sale_section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Doodh Bech Total (Auto Lena Hai)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${uiState.syncedMilkSaleUdharForCustomerTab.size} ${if (uiState.syncedMilkSaleUdharForCustomerTab.size == 1) "Customer" else "Customers"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                items(
+                    items = uiState.syncedMilkSaleUdharForCustomerTab,
+                    key = { "synced_milk_sale_${it.partyId}" }
+                ) { party ->
+                    SyncedMilkUdharCard(
+                        summary = party,
+                        onOpenDetails = onOpenMilkSales,
+                        onSettle = { onSettleMilkParty(party) }
+                    )
+                }
+            }
+
+            if (uiState.syncedMilkPurchaseUdharForCustomerTab.isNotEmpty()) {
+                item(key = "synced_milk_purchase_section_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Doodh Kharid Total (Auto Dena Hai)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${uiState.syncedMilkPurchaseUdharForCustomerTab.size} ${if (uiState.syncedMilkPurchaseUdharForCustomerTab.size == 1) "Vendor" else "Vendors"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                items(
+                    items = uiState.syncedMilkPurchaseUdharForCustomerTab,
+                    key = { "synced_milk_purchase_${it.partyId}" }
+                ) { party ->
+                    SyncedMilkUdharCard(
+                        summary = party,
+                        onOpenDetails = onOpenMilkPurchase,
+                        onSettle = { onSettleMilkParty(party) }
+                    )
+                }
+            }
+
             if (uiState.syncedShopUdharForCustomerTab.isNotEmpty()) {
                 item(key = "synced_shop_section_header") {
                     Row(
@@ -309,7 +394,10 @@ fun UdharScreen(
             }
 
             if (uiState.filteredCustomerUdharSummaries.isNotEmpty()) {
-                if (uiState.syncedShopUdharForCustomerTab.isNotEmpty()) {
+                val hasSyncedSections = uiState.syncedShopUdharForCustomerTab.isNotEmpty() ||
+                    uiState.syncedMilkSaleUdharForCustomerTab.isNotEmpty() ||
+                    uiState.syncedMilkPurchaseUdharForCustomerTab.isNotEmpty()
+                if (hasSyncedSections) {
                     item(key = "customer_udhar_section_header") {
                         Text(
                             text = "Customers",
@@ -1113,4 +1201,156 @@ private fun SyncedShopTotalCard(
         }
     }
 }
+
+@Composable
+private fun SyncedMilkUdharCard(
+    summary: MilkUdharPartySummary,
+    onOpenDetails: () -> Unit,
+    onSettle: () -> Unit
+) {
+    val financialColors = LocalFinancialColors.current
+    val isSale = summary.direction == MilkPaymentDirection.SALE_RECEIVED
+    val remaining = summary.remainingPaise
+    val balanceColor = when {
+        remaining == 0L -> MaterialTheme.colorScheme.onSurfaceVariant
+        isSale && remaining > 0L -> financialColors.income
+        isSale && remaining < 0L -> financialColors.expense
+        !isSale && remaining > 0L -> financialColors.expense
+        else -> financialColors.income
+    }
+    val statusLabel = when {
+        remaining == 0L -> "Chukta"
+        isSale && remaining > 0L -> "Lena Hai"
+        isSale && remaining < 0L -> "Advance"
+        !isSale && remaining > 0L -> "Dena Hai"
+        else -> "Advance"
+    }
+    val badgeText = if (isSale) "Doodh Bech" else "Doodh Kharid"
+    val actionLabel = if (isSale) "Paisa Aaya" else "Chukta"
+    val safeTag = "${if (isSale) "sale" else "purchase"}_${summary.partyId}"
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, financialColors.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenDetails)
+            .testTag("synced_milk_udhar_card_$safeTag")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (isSale) financialColors.incomeContainer else financialColors.expenseContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalDrink,
+                    contentDescription = badgeText,
+                    tint = if (isSale) financialColors.income else financialColors.expense,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = summary.partyName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isSale) financialColors.incomeContainer else MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSale) financialColors.onIncomeContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Bill ke liye tap karein",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = IndianFormatUtils.formatInr(abs(remaining)),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = balanceColor
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = balanceColor
+                    )
+                    if (remaining > 0L) {
+                        Surface(
+                            shape = RoundedCornerShape(100.dp),
+                            color = financialColors.income,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .clickable(onClick = onSettle)
+                                .testTag("synced_milk_settle_$safeTag")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircleOutline,
+                                    contentDescription = actionLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
