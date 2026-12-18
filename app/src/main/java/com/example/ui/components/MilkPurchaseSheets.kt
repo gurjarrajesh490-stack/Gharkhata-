@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
@@ -1033,6 +1034,7 @@ fun VendorMonthlyMilkPurchaseBillSheet(
     buildSummary: (MilkPurchasePlan, Int, Int) -> VendorMonthlyMilkPurchaseSummary,
     onDismiss: () -> Unit,
     onShareExcel: (VendorMonthlyMilkPurchaseSummary) -> Unit,
+    onSharePdf: (VendorMonthlyMilkPurchaseSummary) -> Unit,
     onShareBill: (VendorMonthlyMilkPurchaseSummary) -> Unit,
     onPayUdhar: (MilkPurchasePlan, Long) -> Unit,
     onEditEntry: (MilkPurchaseEntry) -> Unit
@@ -1202,11 +1204,28 @@ fun VendorMonthlyMilkPurchaseBillSheet(
                 }
             }
 
-            // Excel Share + Text Share
+            // PDF Share + Excel Share + Text Share
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = { onSharePdf(summary) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vendor_bill_pdf_button")
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("PDF Share", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
                 Button(
                     onClick = { onShareExcel(summary) },
                     shape = RoundedCornerShape(12.dp),
@@ -1214,27 +1233,25 @@ fun VendorMonthlyMilkPurchaseBillSheet(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1.25f)
+                        .weight(1f)
                         .testTag("vendor_bill_excel_button")
                 ) {
                     Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Excel Share", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Excel Share", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = { onShareBill(summary) },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.85f)
+                        .weight(0.62f)
                         .testTag("vendor_bill_share_button")
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Share", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.Share, contentDescription = "Share bill text", modifier = Modifier.size(16.dp))
                 }
             }
 

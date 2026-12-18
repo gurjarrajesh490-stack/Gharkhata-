@@ -29,10 +29,12 @@ import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -86,6 +88,7 @@ fun MilkPurchaseView(
     onEditDailyPurchase: (DailyMilkPurchaseRow) -> Unit,
     onOpenVendorBill: (MilkPurchasePlan) -> Unit,
     onShareVendorExcel: (MilkPurchasePlan) -> Unit,
+    onShareVendorPdf: (MilkPurchasePlan) -> Unit,
     onSettleVendorMilkUdhar: (MilkPurchasePlan, Long) -> Unit,
     onShareDailyPurchase: () -> Unit,
     modifier: Modifier = Modifier
@@ -185,6 +188,7 @@ fun MilkPurchaseView(
                     onEditDay = { onEditDailyPurchase(row) },
                     onOpenVendorBill = { onOpenVendorBill(row.plan) },
                     onShareVendorExcel = { onShareVendorExcel(row.plan) },
+                    onShareVendorPdf = { onShareVendorPdf(row.plan) },
                     onChukta = { onSettleVendorMilkUdhar(row.plan, row.udharRemainingPaise) }
                 )
             }
@@ -510,6 +514,7 @@ private fun MilkPurchasePlanCard(
     onEditDay: () -> Unit,
     onOpenVendorBill: () -> Unit,
     onShareVendorExcel: () -> Unit,
+    onShareVendorPdf: () -> Unit,
     onChukta: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
@@ -894,19 +899,20 @@ private fun MilkPurchasePlanCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(100.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.1f)
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(100.dp))
                         .clickable(onClick = onOpenVendorBill)
                         .testTag("milk_purchase_bill_btn_${plan.id}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -918,10 +924,11 @@ private fun MilkPurchasePlanCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Monthly Bill",
+                            text = "Bill",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -932,12 +939,13 @@ private fun MilkPurchasePlanCard(
                     border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .weight(1f)
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(100.dp))
                         .clickable(onClick = onShareVendorExcel)
                         .testTag("milk_purchase_excel_btn_${plan.id}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -949,10 +957,44 @@ private fun MilkPurchasePlanCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Excel Share",
+                            text = "Excel",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = financialColors.income
+                            color = financialColors.income,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(100.dp),
+                    color = Color(0xFFDC2626).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(100.dp))
+                        .clickable(onClick = onShareVendorPdf)
+                        .testTag("milk_purchase_pdf_btn_${plan.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = "Share PDF",
+                            tint = Color(0xFFB91C1C),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "PDF",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB91C1C),
+                            maxLines = 1
                         )
                     }
                 }
@@ -1001,7 +1043,7 @@ private fun EmptyMilkPurchaseCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Ek baar roj ka doodh (kg aur Fix/Fat rate) set kar dein — fir roj apne aap Doodh Udhar (Dena Hai) me judta rahega. Mahine par Chukta karte hi Kharcha me add ho jayega aur aap Excel bhi share kar sakte hain.",
+                text = "Ek baar roj ka doodh (kg aur Fix/Fat rate) set kar dein — fir roj apne aap Doodh Udhar (Dena Hai) me judta rahega. Mahine par Chukta karte hi Kharcha me add ho jayega aur aap Excel ya PDF dono share kar sakte hain.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

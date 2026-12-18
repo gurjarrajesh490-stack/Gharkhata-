@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.example.model.CustomerMonthlyMilkSummary
+import com.example.model.DailyMilkCustomerRow
+import com.example.model.DailyMilkPurchaseRow
 import com.example.model.MilkPricingMode
 import com.example.model.MilkSaleStatus
 import com.example.model.VendorMonthlyMilkPurchaseSummary
@@ -114,15 +116,146 @@ object ExcelShareHelper {
         return sb.toString()
     }
 
+    fun buildDailyMilkSalesExcelCsv(
+        date: YmdDate,
+        rows: List<DailyMilkCustomerRow>,
+        dayTotalQty: Double,
+        dayTotalAmountPaise: Long,
+        deliveredCount: Int,
+        absentCount: Int,
+        pendingCount: Int
+    ): String {
+        val dateStr = IndianFormatUtils.formatFullDate(date.year, date.month, date.day)
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine(csvRow("GharKhata — Daily Doodh Bech Register", dateStr, "Diya: $deliveredCount", "Absent: $absentCount", "Pending: $pendingCount"))
+        sb.appendLine(csvRow("Customer / Item", "Matra (मात्रा)", "Rate (दर)", "Kul Price (कुल कीमत)", "Status / Baki Udhar"))
+
+        rows.forEach { row ->
+            val entry = row.entryForDate
+            val customerLabel = "${row.customer.customerName} (${row.customer.itemName})"
+            val unit = entry?.unitLabel ?: row.customer.unitLabel
+            val matra = when {
+                entry == null -> "Pending (${IndianFormatUtils.formatQty(row.customer.defaultQuantity, unit)})"
+                entry.status == MilkSaleStatus.ABSENT -> "0 $unit"
+                else -> IndianFormatUtils.formatQty(entry.quantity, unit)
+            }
+            val effectiveRate = entry?.ratePaise ?: row.customer.effectiveDefaultRatePaise()
+            val rateStr = if (entry != null && entry.pricingMode == MilkPricingMode.FAT && entry.fatValue > 0.0 && entry.ratePerFatPaise > 0L) {
+                "${IndianFormatUtils.formatInr(effectiveRate)}/$unit (${IndianFormatUtils.formatFat(entry.fatValue)} Fat)"
+            } else {
+                "${IndianFormatUtils.formatInr(effectiveRate)}/$unit"
+            }
+            val priceStr = when {
+                entry == null -> "Pending"
+                entry.status == MilkSaleStatus.ABSENT -> "₹0"
+                else -> IndianFormatUtils.formatInr(entry.totalAmountPaise)
+            }
+            val statusStr = buildString {
+                append(
+                    when {
+                        entry == null -> "Pending"
+                        entry.status == MilkSaleStatus.ABSENT -> "Absent"
+                        else -> "Diya"
+                    }
+                )
+                if (row.udharRemainingPaise > 0L) {
+                    append(" | Udhar Baki: ${IndianFormatUtils.formatInr(row.udharRemainingPaise)}")
+                }
+            }
+            sb.appendLine(csvRow(customerLabel, matra, rateStr, priceStr, statusStr))
+        }
+
+        sb.appendLine(
+            csvRow(
+                "Total ($deliveredCount Diya | $absentCount Absent)",
+                IndianFormatUtils.formatQty(dayTotalQty, "kg"),
+                "",
+                IndianFormatUtils.formatInr(dayTotalAmountPaise),
+                ""
+            )
+        )
+        return sb.toString()
+    }
+
+    fun buildDailyMilkPurchaseExcelCsv(
+        date: YmdDate,
+        rows: List<DailyMilkPurchaseRow>,
+        dayTotalQty: Double,
+        dayTotalAmountPaise: Long,
+        boughtCount: Int,
+        absentCount: Int
+    ): String {
+        val dateStr = IndianFormatUtils.formatFullDate(date.year, date.month, date.day)
+        val sb = StringBuilder()
+        sb.append('\uFEFF')
+        sb.appendLine(csvRow("GharKhata — Daily Doodh Kharid Register", dateStr, "Liya: $boughtCount", "Absent: $absentCount", ""))
+        sb.appendLine(csvRow("Dairy / Dudhiya", "Matra (मात्रा)", "Rate (दर)", "Kul Price (कुल कीमत)", "Status / Baki Udhar"))
+
+        rows.forEach { row ->
+            val entry = row.entryForDate
+            val vendorLabel = "${row.plan.vendorName} (${row.plan.itemName})"
+            val unit = entry?.unitLabel ?: row.plan.unitLabel
+            val matra = when {
+                entry == null -> "Pending (${IndianFormatUtils.formatQty(row.plan.defaultQuantity, unit)})"
+                entry.status == MilkSaleStatus.ABSENT -> "0 $unit"
+                else -> IndianFormatUtils.formatQty(entry.quantity, unit)
+            }
+            val effectiveRate = entry?.ratePaise ?: row.plan.effectiveDefaultRatePaise()
+            val rateStr = if (entry != null && entry.pricingMode == MilkPricingMode.FAT && entry.fatValue > 0.0 && entry.ratePerFatPaise > 0L) {
+                "${IndianFormatUtils.formatInr(effectiveRate)}/$unit (${IndianFormatUtils.formatFat(entry.fatValue)} Fat)"
+            } else {
+                "${IndianFormatUtils.formatInr(effectiveRate)}/$unit"
+            }
+            val priceStr = when {
+                entry == null -> "Pending"
+                entry.status == MilkSaleStatus.ABSENT -> "₹0"
+                else -> IndianFormatUtils.formatInr(entry.totalAmountPaise)
+            }
+            val statusStr = buildString {
+                append(
+                    when {
+                        entry == null -> "Pending"
+                        entry.status == MilkSaleStatus.ABSENT -> "Absent"
+                        else -> "Liya"
+                    }
+                )
+                if (row.udharRemainingPaise > 0L) {
+                    append(" | Udhar Dena: ${IndianFormatUtils.formatInr(row.udharRemainingPaise)}")
+                }
+            }
+            sb.appendLine(csvRow(vendorLabel, matra, rateStr, priceStr, statusStr))
+        }
+
+        sb.appendLine(
+            csvRow(
+                "Total ($boughtCount Liya | $absentCount Absent)",
+                IndianFormatUtils.formatQty(dayTotalQty, "kg"),
+                "",
+                IndianFormatUtils.formatInr(dayTotalAmountPaise),
+                ""
+            )
+        )
+        return sb.toString()
+    }
+
     fun buildSafeExcelFileName(prefix: String, partyName: String, year: Int, month: Int): String {
-        val cleanParty = partyName.trim()
+        val cleanParty = sanitizeFileSegment(partyName)
+        val monthShort = IndianFormatUtils.monthShortName(month)
+        return String.format(Locale.US, "%s_%s_%s_%04d.csv", prefix, cleanParty, monthShort, year)
+    }
+
+    fun buildSafeDailyExcelFileName(prefix: String, date: YmdDate): String {
+        val monthShort = IndianFormatUtils.monthShortName(date.month)
+        return String.format(Locale.US, "%s_%02d_%s_%04d.csv", prefix, date.day, monthShort, date.year)
+    }
+
+    internal fun sanitizeFileSegment(raw: String): String =
+        raw.trim()
             .replace(Regex("[^A-Za-z0-9]+"), "_")
             .trim('_')
             .ifBlank { "Milk" }
             .take(28)
-        val monthShort = IndianFormatUtils.monthShortName(month)
-        return String.format(Locale.US, "%s_%s_%s_%04d.csv", prefix, cleanParty, monthShort, year)
-    }
 
     fun shareExcelCsvFile(
         context: Context,

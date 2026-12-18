@@ -33,11 +33,13 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -95,6 +97,7 @@ fun MilkSalesView(
     onOpenCustomerBill: (MilkCustomer) -> Unit,
     onOpenPastRecord: (MilkCustomer) -> Unit,
     onShareCustomerExcel: (MilkCustomer) -> Unit,
+    onShareCustomerPdf: (MilkCustomer) -> Unit,
     onSettleCustomerMilkUdhar: (MilkCustomer, Long) -> Unit,
     onMarkAllPendingSame: () -> Unit,
     onShareDailyRegister: () -> Unit,
@@ -345,6 +348,7 @@ fun MilkSalesView(
                     onOpenMonthlyBill = { onOpenCustomerBill(row.customer) },
                     onOpenPastRecord = { onOpenPastRecord(row.customer) },
                     onShareExcel = { onShareCustomerExcel(row.customer) },
+                    onSharePdf = { onShareCustomerPdf(row.customer) },
                     onReceivePayment = { onSettleCustomerMilkUdhar(row.customer, row.udharRemainingPaise) }
                 )
             }
@@ -754,6 +758,7 @@ private fun MilkCustomerDailyCard(
     onOpenMonthlyBill: () -> Unit,
     onOpenPastRecord: () -> Unit,
     onShareExcel: () -> Unit,
+    onSharePdf: () -> Unit,
     onReceivePayment: () -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
@@ -1145,20 +1150,21 @@ private fun MilkCustomerDailyCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         shape = RoundedCornerShape(100.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.05f)
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(100.dp))
                             .clickable(onClick = onOpenPastRecord)
                             .testTag("milk_past_record_btn_${customer.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1166,7 +1172,7 @@ private fun MilkCustomerDailyCard(
                                 imageVector = Icons.Rounded.History,
                                 contentDescription = "Purana Record",
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
@@ -1183,13 +1189,14 @@ private fun MilkCustomerDailyCard(
                         shape = RoundedCornerShape(100.dp),
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                         modifier = Modifier
-                            .weight(1.1f)
+                            .weight(0.95f)
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(100.dp))
                             .clickable(onClick = onOpenMonthlyBill)
                             .testTag("milk_bill_btn_${customer.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1197,7 +1204,7 @@ private fun MilkCustomerDailyCard(
                                 imageVector = Icons.Rounded.ReceiptLong,
                                 contentDescription = "Monthly Bill",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
@@ -1215,13 +1222,14 @@ private fun MilkCustomerDailyCard(
                         color = financialColors.income.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.35f)),
                         modifier = Modifier
-                            .weight(1.1f)
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(100.dp))
                             .clickable(onClick = onShareExcel)
                             .testTag("milk_excel_btn_${customer.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1229,7 +1237,7 @@ private fun MilkCustomerDailyCard(
                                 imageVector = Icons.Rounded.TableChart,
                                 contentDescription = "Share Excel",
                                 tint = financialColors.income,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
@@ -1237,6 +1245,39 @@ private fun MilkCustomerDailyCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = financialColors.income,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = Color(0xFFDC2626).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(100.dp))
+                            .clickable(onClick = onSharePdf)
+                            .testTag("milk_pdf_btn_${customer.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureAsPdf,
+                                contentDescription = "Share PDF",
+                                tint = Color(0xFFB91C1C),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "PDF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB91C1C),
                                 maxLines = 1
                             )
                         }

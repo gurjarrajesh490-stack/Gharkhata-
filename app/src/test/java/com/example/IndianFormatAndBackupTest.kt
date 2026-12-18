@@ -3,6 +3,8 @@ package com.example
 import com.example.data.export.BackupExportManager
 import com.example.model.CategoryBudget
 import com.example.model.CustomerMonthlyMilkSummary
+import com.example.model.DailyMilkCustomerRow
+import com.example.model.DailyMilkPurchaseRow
 import com.example.model.DateFilterPreset
 import com.example.model.DateFilterRange
 import com.example.model.FamilyTransaction
@@ -26,6 +28,7 @@ import com.example.model.VendorMonthlyMilkPurchaseSummary
 import com.example.ui.FinanceViewModel
 import com.example.util.ExcelShareHelper
 import com.example.util.IndianFormatUtils
+import com.example.util.MilkPdfShareHelper
 import com.example.util.WhatsAppHelper
 import com.example.util.YmdDate
 import org.junit.Assert.assertEquals
@@ -758,6 +761,165 @@ class IndianFormatAndBackupTest {
         assertEquals("Kisan Dairy", restored.milkPayments[1].partyName)
         assertEquals(1_200_00L, restored.milkPayments[1].amountPaise)
         assertEquals(PaymentMode.CASH, restored.milkPayments[1].paymentMode)
+    }
+
+    @Test
+    fun milkPdfAndDailyExcelReports_buildCleanly() {
+        val customer = MilkCustomer(
+            id = 5L,
+            customerName = "Naye",
+            customerPhone = "9876500000",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            defaultQuantity = 5.0,
+            defaultRatePaise = 7_000L
+        )
+        val dec13 = MilkSaleEntry(
+            id = 11L,
+            customerId = 5L,
+            customerName = "Naye",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            year = 2026,
+            month = 12,
+            day = 13,
+            dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13),
+            status = MilkSaleStatus.DELIVERED,
+            quantity = 4.0,
+            ratePaise = 7_000L,
+            totalAmountPaise = 28_000L
+        )
+        val dec14Absent = MilkSaleEntry(
+            id = 12L,
+            customerId = 5L,
+            customerName = "Naye",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            year = 2026,
+            month = 12,
+            day = 14,
+            dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 14),
+            status = MilkSaleStatus.ABSENT,
+            quantity = 0.0,
+            ratePaise = 7_000L,
+            totalAmountPaise = 0L
+        )
+        val custSummary = CustomerMonthlyMilkSummary(
+            customer = customer,
+            year = 2026,
+            month = 12,
+            entries = listOf(dec13, dec14Absent),
+            presentDays = 1,
+            absentDays = 1,
+            totalQuantity = 4.0,
+            totalAmountPaise = 28_000L
+        )
+
+        val pdfReport = MilkPdfShareHelper.buildCustomerMonthlyReportData(
+            summary = custSummary,
+            allTimeRemainingPaise = 28_000L,
+            monthReceivedPaise = 0L
+        )
+        assertEquals("GharKhata — Doodh Bech Bill", pdfReport.title)
+        assertEquals(2, pdfReport.rows.size)
+        assertEquals("4 kg", pdfReport.rows[0].col2)
+        assertEquals("₹280", pdfReport.rows[0].col4)
+        assertTrue(pdfReport.rows[1].isAbsent)
+        assertEquals("₹0", pdfReport.rows[1].col4)
+        assertEquals("DoodhBech_Naye_Dec_2026.pdf", MilkPdfShareHelper.buildSafePdfFileName("DoodhBech", "Naye", 2026, 12))
+
+        val dayRows = listOf(
+            DailyMilkCustomerRow(
+                customer = customer,
+                entryForDate = dec13,
+                isSameAsDefault = false,
+                monthTotalQty = 4.0,
+                monthTotalAmountPaise = 28_000L,
+                monthPresentDays = 1,
+                monthAbsentDays = 1,
+                udharRemainingPaise = 28_000L
+            )
+        )
+        val dailySalesCsv = ExcelShareHelper.buildDailyMilkSalesExcelCsv(
+            date = YmdDate(2026, 12, 13),
+            rows = dayRows,
+            dayTotalQty = 4.0,
+            dayTotalAmountPaise = 28_000L,
+            deliveredCount = 1,
+            absentCount = 0,
+            pendingCount = 0
+        )
+        assertTrue(dailySalesCsv.startsWith("\uFEFF"))
+        assertTrue(dailySalesCsv.contains("Daily Doodh Bech Register"))
+        assertTrue(dailySalesCsv.contains("Naye (Buffalo Milk)"))
+        assertTrue(dailySalesCsv.contains("4 kg"))
+        assertTrue(dailySalesCsv.contains("₹280"))
+
+        val dailySalesPdf = MilkPdfShareHelper.buildDailySalesReportData(
+            date = YmdDate(2026, 12, 13),
+            rows = dayRows,
+            dayTotalQty = 4.0,
+            dayTotalAmountPaise = 28_000L,
+            deliveredCount = 1,
+            absentCount = 0,
+            pendingCount = 0
+        )
+        assertEquals("GharKhata — Daily Doodh Bech Register", dailySalesPdf.title)
+        assertEquals(1, dailySalesPdf.rows.size)
+
+        val dec1StartMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 1)
+        val plan = MilkPurchasePlan(
+            id = 21L,
+            vendorName = "Kisan Dairy",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            defaultQuantity = 2.0,
+            defaultRatePaise = 6_500L,
+            paymentMode = PaymentMode.CASH,
+            startYear = 2026,
+            startMonth = 12,
+            startDay = 1,
+            startDateMillis = dec1StartMillis
+        )
+        val pEntry = MilkPurchaseEntry(
+            id = 31L,
+            planId = 21L,
+            vendorName = "Kisan Dairy",
+            itemName = "Buffalo Milk",
+            unitLabel = "kg",
+            year = 2026,
+            month = 12,
+            day = 13,
+            dateMillis = IndianFormatUtils.ymdToUtcMillis(2026, 12, 13),
+            status = MilkSaleStatus.DELIVERED,
+            quantity = 2.0,
+            ratePaise = 6_500L,
+            totalAmountPaise = 13_000L,
+            paymentMode = PaymentMode.CASH
+        )
+        val purchaseRows = listOf(
+            DailyMilkPurchaseRow(
+                plan = plan,
+                entryForDate = pEntry,
+                isSameAsDefault = true,
+                monthTotalQty = 2.0,
+                monthTotalAmountPaise = 13_000L,
+                monthPresentDays = 1,
+                monthAbsentDays = 0,
+                udharRemainingPaise = 13_000L
+            )
+        )
+        val dailyPurchaseCsv = ExcelShareHelper.buildDailyMilkPurchaseExcelCsv(
+            date = YmdDate(2026, 12, 13),
+            rows = purchaseRows,
+            dayTotalQty = 2.0,
+            dayTotalAmountPaise = 13_000L,
+            boughtCount = 1,
+            absentCount = 0
+        )
+        assertTrue(dailyPurchaseCsv.contains("Daily Doodh Kharid Register"))
+        assertTrue(dailyPurchaseCsv.contains("Kisan Dairy (Buffalo Milk)"))
+        assertTrue(dailyPurchaseCsv.contains("₹130"))
     }
 }
 

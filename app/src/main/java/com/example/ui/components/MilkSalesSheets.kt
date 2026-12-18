@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TableChart
@@ -1101,6 +1102,7 @@ fun CustomerMonthlyMilkBillSheet(
     onWhatsAppBill: (CustomerMonthlyMilkSummary) -> Unit,
     onShareBill: (CustomerMonthlyMilkSummary) -> Unit,
     onShareExcel: (CustomerMonthlyMilkSummary) -> Unit,
+    onSharePdf: (CustomerMonthlyMilkSummary) -> Unit,
     onReceivePayment: (MilkCustomer, Long) -> Unit,
     onEditEntry: (MilkSaleEntry) -> Unit,
     onOpenPastRecord: () -> Unit
@@ -1266,7 +1268,47 @@ fun CustomerMonthlyMilkBillSheet(
                 }
             }
 
-            // WhatsApp + Excel Share + Text Share buttons
+            // PDF Share + Excel Share buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { onSharePdf(summary) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("milk_bill_pdf_button")
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("PDF Share", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+
+                Button(
+                    onClick = { onShareExcel(summary) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("milk_bill_excel_button")
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Excel Share", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+
+            // WhatsApp + Text Share buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1278,42 +1320,27 @@ fun CustomerMonthlyMilkBillSheet(
                         containerColor = Color(0xFF16A34A),
                         contentColor = Color.White
                     ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.25f)
                         .testTag("milk_bill_whatsapp_button")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("WhatsApp", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                Button(
-                    onClick = { onShareExcel(summary) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1.1f)
-                        .testTag("milk_bill_excel_button")
-                ) {
-                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Excel Share", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = { onShareBill(summary) },
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.75f)
+                        .weight(1f)
                         .testTag("milk_bill_share_button")
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share bill text", modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Text Share", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
 

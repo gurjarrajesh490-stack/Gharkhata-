@@ -126,6 +126,7 @@ fun DashboardScreen(
     onOpenMilkCustomerBill: (MilkCustomer) -> Unit,
     onOpenMilkPastRecord: (MilkCustomer) -> Unit,
     onShareMilkCustomerExcel: (MilkCustomer) -> Unit,
+    onShareMilkCustomerPdf: (MilkCustomer) -> Unit,
     onSettleMilkCustomerUdhar: (MilkCustomer, Long) -> Unit,
     onMarkAllMilkPendingSame: () -> Unit,
     onShareDailyMilkRegister: () -> Unit,
@@ -140,6 +141,7 @@ fun DashboardScreen(
     onEditDailyMilkPurchase: (DailyMilkPurchaseRow) -> Unit,
     onOpenMilkVendorBill: (MilkPurchasePlan) -> Unit,
     onShareMilkVendorExcel: (MilkPurchasePlan) -> Unit,
+    onShareMilkVendorPdf: (MilkPurchasePlan) -> Unit,
     onSettleMilkVendorUdhar: (MilkPurchasePlan, Long) -> Unit,
     onShareDailyMilkPurchase: () -> Unit,
     modifier: Modifier = Modifier
@@ -203,6 +205,7 @@ fun DashboardScreen(
                         onEditDailyPurchase = onEditDailyMilkPurchase,
                         onOpenVendorBill = onOpenMilkVendorBill,
                         onShareVendorExcel = onShareMilkVendorExcel,
+                        onShareVendorPdf = onShareMilkVendorPdf,
                         onSettleVendorMilkUdhar = onSettleMilkVendorUdhar,
                         onShareDailyPurchase = onShareDailyMilkPurchase,
                         modifier = Modifier.weight(1f)
@@ -223,6 +226,7 @@ fun DashboardScreen(
                         onOpenCustomerBill = onOpenMilkCustomerBill,
                         onOpenPastRecord = onOpenMilkPastRecord,
                         onShareCustomerExcel = onShareMilkCustomerExcel,
+                        onShareCustomerPdf = onShareMilkCustomerPdf,
                         onSettleCustomerMilkUdhar = onSettleMilkCustomerUdhar,
                         onMarkAllPendingSame = onMarkAllMilkPendingSame,
                         onShareDailyRegister = onShareDailyMilkRegister,

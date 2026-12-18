@@ -98,6 +98,7 @@ import com.example.ui.components.CustomerMonthlyMilkBillSheet
 import com.example.ui.components.EditDailyMilkPurchaseSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
 import com.example.ui.components.MilkSettleDialog
+import com.example.ui.components.MilkShareFormatSheet
 import com.example.ui.components.ShareKharchaSelectorSheet
 import com.example.ui.components.ShopChuktaDialog
 import com.example.ui.components.VendorMonthlyMilkPurchaseBillSheet
@@ -109,6 +110,7 @@ import com.example.ui.screens.UdharScreen
 import com.example.ui.theme.GharKhataTheme
 import com.example.util.ExcelShareHelper
 import com.example.util.IndianFormatUtils
+import com.example.util.MilkPdfShareHelper
 import com.example.util.PaymentNotificationHelper
 import com.example.util.WhatsAppHelper
 import com.example.util.YmdDate
@@ -213,6 +215,7 @@ fun GharKhataApp(
     var editingDailyMilkPurchaseTarget by remember { mutableStateOf<Triple<MilkPurchasePlan, YmdDate, MilkPurchaseEntry?>?>(null) }
     var billMilkVendorPlan by remember { mutableStateOf<MilkPurchasePlan?>(null) }
     var settleMilkTarget by remember { mutableStateOf<MilkSettleTarget?>(null) }
+    var shareMilkDayMode by remember { mutableStateOf<MilkSubTab?>(null) }
 
     var showShopUdharSheet by remember { mutableStateOf(false) }
     var editingShopUdhar by remember { mutableStateOf<ShopUdharEntry?>(null) }
@@ -336,6 +339,174 @@ fun GharKhataApp(
             summaryCaption = caption
         ).onFailure {
             viewModel.notifyMessage("Excel share nahi ho paya: ${it.message ?: "Error"}")
+        }
+    }
+
+    val shareCustomerPdf: (CustomerMonthlyMilkSummary) -> Unit = { summary ->
+        scope.launch {
+            val remaining = viewModel.getCustomerRemainingUdharPaise(summary.customer.id)
+            val received = viewModel.getCustomerMonthReceivedPaise(summary.customer.id, summary.year, summary.month)
+            val reportData = MilkPdfShareHelper.buildCustomerMonthlyReportData(
+                summary = summary,
+                allTimeRemainingPaise = remaining,
+                monthReceivedPaise = received
+            )
+            val fileName = MilkPdfShareHelper.buildSafePdfFileName(
+                prefix = "DoodhBech",
+                partyName = summary.customer.customerName,
+                year = summary.year,
+                month = summary.month
+            )
+            val monthLabel = IndianFormatUtils.formatMonthYear(summary.year, summary.month)
+            val caption = "${summary.customer.customerName} — Doodh Bech PDF ($monthLabel) · Total ${IndianFormatUtils.formatInr(summary.totalAmountPaise)}"
+            val result = withContext(Dispatchers.IO) {
+                MilkPdfShareHelper.generateAndSharePdf(
+                    context = context,
+                    fileName = fileName,
+                    reportData = reportData,
+                    subject = "GharKhata PDF — ${summary.customer.customerName} ($monthLabel)",
+                    caption = caption
+                )
+            }
+            result.onFailure {
+                viewModel.notifyMessage("PDF share nahi ho paya: ${it.message ?: "Error"}")
+            }
+        }
+    }
+
+    val shareVendorPdf: (VendorMonthlyMilkPurchaseSummary) -> Unit = { summary ->
+        scope.launch {
+            val remaining = viewModel.getVendorRemainingUdharPaise(summary.plan.id)
+            val paid = viewModel.getVendorMonthPaidPaise(summary.plan.id, summary.year, summary.month)
+            val reportData = MilkPdfShareHelper.buildVendorMonthlyReportData(
+                summary = summary,
+                allTimeRemainingPaise = remaining,
+                monthPaidPaise = paid
+            )
+            val fileName = MilkPdfShareHelper.buildSafePdfFileName(
+                prefix = "DoodhKharid",
+                partyName = summary.plan.vendorName,
+                year = summary.year,
+                month = summary.month
+            )
+            val monthLabel = IndianFormatUtils.formatMonthYear(summary.year, summary.month)
+            val caption = "${summary.plan.vendorName} — Doodh Kharid PDF ($monthLabel) · Total ${IndianFormatUtils.formatInr(summary.totalAmountPaise)}"
+            val result = withContext(Dispatchers.IO) {
+                MilkPdfShareHelper.generateAndSharePdf(
+                    context = context,
+                    fileName = fileName,
+                    reportData = reportData,
+                    subject = "GharKhata PDF — ${summary.plan.vendorName} ($monthLabel)",
+                    caption = caption
+                )
+            }
+            result.onFailure {
+                viewModel.notifyMessage("PDF share nahi ho paya: ${it.message ?: "Error"}")
+            }
+        }
+    }
+
+    val shareDailySalesExcel: () -> Unit = {
+        val d = uiState.milkSelectedDate
+        val csv = ExcelShareHelper.buildDailyMilkSalesExcelCsv(
+            date = d,
+            rows = uiState.allDailyMilkRows,
+            dayTotalQty = uiState.milkDayTotalQty,
+            dayTotalAmountPaise = uiState.milkDayTotalAmountPaise,
+            deliveredCount = uiState.milkDayDeliveredCount,
+            absentCount = uiState.milkDayAbsentCount,
+            pendingCount = uiState.milkDayPendingCount
+        )
+        val fileName = ExcelShareHelper.buildSafeDailyExcelFileName("DoodhBech_Day", d)
+        val dateStr = IndianFormatUtils.formatFullDate(d.year, d.month, d.day)
+        ExcelShareHelper.shareExcelCsvFile(
+            context = context,
+            fileName = fileName,
+            csvContent = csv,
+            subject = "GharKhata Excel — Daily Doodh Sales ($dateStr)",
+            summaryCaption = "Daily Doodh Bech ($dateStr) · Total ${IndianFormatUtils.formatInr(uiState.milkDayTotalAmountPaise)}"
+        ).onFailure {
+            viewModel.notifyMessage("Excel share nahi ho paya: ${it.message ?: "Error"}")
+        }
+    }
+
+    val shareDailySalesPdf: () -> Unit = {
+        scope.launch {
+            val d = uiState.milkSelectedDate
+            val reportData = MilkPdfShareHelper.buildDailySalesReportData(
+                date = d,
+                rows = uiState.allDailyMilkRows,
+                dayTotalQty = uiState.milkDayTotalQty,
+                dayTotalAmountPaise = uiState.milkDayTotalAmountPaise,
+                deliveredCount = uiState.milkDayDeliveredCount,
+                absentCount = uiState.milkDayAbsentCount,
+                pendingCount = uiState.milkDayPendingCount
+            )
+            val fileName = MilkPdfShareHelper.buildSafeDailyPdfFileName("DoodhBech_Day", d)
+            val dateStr = IndianFormatUtils.formatFullDate(d.year, d.month, d.day)
+            val result = withContext(Dispatchers.IO) {
+                MilkPdfShareHelper.generateAndSharePdf(
+                    context = context,
+                    fileName = fileName,
+                    reportData = reportData,
+                    subject = "GharKhata PDF — Daily Doodh Sales ($dateStr)",
+                    caption = "Daily Doodh Bech ($dateStr) · Total ${IndianFormatUtils.formatInr(uiState.milkDayTotalAmountPaise)}"
+                )
+            }
+            result.onFailure {
+                viewModel.notifyMessage("PDF share nahi ho paya: ${it.message ?: "Error"}")
+            }
+        }
+    }
+
+    val shareDailyPurchaseExcel: () -> Unit = {
+        val d = uiState.milkPurchaseSelectedDate
+        val csv = ExcelShareHelper.buildDailyMilkPurchaseExcelCsv(
+            date = d,
+            rows = uiState.dailyMilkPurchaseRows,
+            dayTotalQty = uiState.milkPurchaseDayTotalQty,
+            dayTotalAmountPaise = uiState.milkPurchaseDayTotalAmountPaise,
+            boughtCount = uiState.milkPurchaseDayBoughtCount,
+            absentCount = uiState.milkPurchaseDayAbsentCount
+        )
+        val fileName = ExcelShareHelper.buildSafeDailyExcelFileName("DoodhKharid_Day", d)
+        val dateStr = IndianFormatUtils.formatFullDate(d.year, d.month, d.day)
+        ExcelShareHelper.shareExcelCsvFile(
+            context = context,
+            fileName = fileName,
+            csvContent = csv,
+            subject = "GharKhata Excel — Daily Doodh Kharid ($dateStr)",
+            summaryCaption = "Daily Doodh Kharid ($dateStr) · Total ${IndianFormatUtils.formatInr(uiState.milkPurchaseDayTotalAmountPaise)}"
+        ).onFailure {
+            viewModel.notifyMessage("Excel share nahi ho paya: ${it.message ?: "Error"}")
+        }
+    }
+
+    val shareDailyPurchasePdf: () -> Unit = {
+        scope.launch {
+            val d = uiState.milkPurchaseSelectedDate
+            val reportData = MilkPdfShareHelper.buildDailyPurchaseReportData(
+                date = d,
+                rows = uiState.dailyMilkPurchaseRows,
+                dayTotalQty = uiState.milkPurchaseDayTotalQty,
+                dayTotalAmountPaise = uiState.milkPurchaseDayTotalAmountPaise,
+                boughtCount = uiState.milkPurchaseDayBoughtCount,
+                absentCount = uiState.milkPurchaseDayAbsentCount
+            )
+            val fileName = MilkPdfShareHelper.buildSafeDailyPdfFileName("DoodhKharid_Day", d)
+            val dateStr = IndianFormatUtils.formatFullDate(d.year, d.month, d.day)
+            val result = withContext(Dispatchers.IO) {
+                MilkPdfShareHelper.generateAndSharePdf(
+                    context = context,
+                    fileName = fileName,
+                    reportData = reportData,
+                    subject = "GharKhata PDF — Daily Doodh Kharid ($dateStr)",
+                    caption = "Daily Doodh Kharid ($dateStr) · Total ${IndianFormatUtils.formatInr(uiState.milkPurchaseDayTotalAmountPaise)}"
+                )
+            }
+            result.onFailure {
+                viewModel.notifyMessage("PDF share nahi ho paya: ${it.message ?: "Error"}")
+            }
         }
     }
 
@@ -551,6 +722,15 @@ fun GharKhataApp(
                                     )
                                 )
                             },
+                            onShareMilkCustomerPdf = { customer ->
+                                shareCustomerPdf(
+                                    viewModel.buildCustomerMonthlyMilkSummary(
+                                        customer = customer,
+                                        year = uiState.milkSelectedDate.year,
+                                        month = uiState.milkSelectedDate.month
+                                    )
+                                )
+                            },
                             onSettleMilkCustomerUdhar = { customer, remaining ->
                                 settleMilkTarget = MilkSettleTarget(
                                     direction = MilkPaymentDirection.SALE_RECEIVED,
@@ -561,11 +741,7 @@ fun GharKhataApp(
                             },
                             onMarkAllMilkPendingSame = viewModel::markAllPendingMilkCustomersSame,
                             onShareDailyMilkRegister = {
-                                sharePlainText(
-                                    context = context,
-                                    subject = "GharKhata — Daily Doodh Sales",
-                                    body = viewModel.buildDailyMilkRegisterShareText()
-                                )
+                                shareMilkDayMode = MilkSubTab.SALES
                             },
                             onSelectMilkSubTab = viewModel::selectMilkSubTab,
                             onStepMilkPurchaseDate = viewModel::stepMilkPurchaseDate,
@@ -600,6 +776,15 @@ fun GharKhataApp(
                                     )
                                 )
                             },
+                            onShareMilkVendorPdf = { plan ->
+                                shareVendorPdf(
+                                    viewModel.buildVendorMonthlyMilkPurchaseSummary(
+                                        plan = plan,
+                                        year = uiState.milkPurchaseSelectedDate.year,
+                                        month = uiState.milkPurchaseSelectedDate.month
+                                    )
+                                )
+                            },
                             onSettleMilkVendorUdhar = { plan, remaining ->
                                 settleMilkTarget = MilkSettleTarget(
                                     direction = MilkPaymentDirection.PURCHASE_PAID,
@@ -609,11 +794,7 @@ fun GharKhataApp(
                                 )
                             },
                             onShareDailyMilkPurchase = {
-                                sharePlainText(
-                                    context = context,
-                                    subject = "GharKhata — Regular Doodh Kharid",
-                                    body = viewModel.buildDailyMilkPurchaseShareText()
-                                )
+                                shareMilkDayMode = MilkSubTab.PURCHASE
                             },
                             modifier = constrainedModifier
                         )
@@ -1161,6 +1342,7 @@ fun GharKhataApp(
                     )
                 },
                 onShareExcel = shareCustomerExcel,
+                onSharePdf = shareCustomerPdf,
                 onReceivePayment = { c, rem ->
                     billMilkCustomer = null
                     settleMilkTarget = MilkSettleTarget(
@@ -1344,6 +1526,7 @@ fun GharKhataApp(
                 buildSummary = viewModel::buildVendorMonthlyMilkPurchaseSummary,
                 onDismiss = { billMilkVendorPlan = null },
                 onShareExcel = shareVendorExcel,
+                onSharePdf = shareVendorPdf,
                 onShareBill = { summary ->
                     sharePlainText(
                         context = context,
@@ -1367,6 +1550,38 @@ fun GharKhataApp(
                         YmdDate(entry.year, entry.month, entry.day),
                         entry
                     )
+                }
+            )
+        }
+
+        shareMilkDayMode?.let { mode ->
+            val isPurchase = mode == MilkSubTab.PURCHASE
+            val activeDate = if (isPurchase) uiState.milkPurchaseSelectedDate else uiState.milkSelectedDate
+            val dateLabel = IndianFormatUtils.formatFullDate(activeDate.year, activeDate.month, activeDate.day)
+            MilkShareFormatSheet(
+                title = if (isPurchase) "Daily Doodh Kharid Share" else "Daily Doodh Bech Share",
+                subtitle = "$dateLabel — PDF ya Excel (.csv) dono me share kar sakte hain",
+                onDismiss = { shareMilkDayMode = null },
+                onSharePdf = {
+                    if (isPurchase) shareDailyPurchasePdf() else shareDailySalesPdf()
+                },
+                onShareExcel = {
+                    if (isPurchase) shareDailyPurchaseExcel() else shareDailySalesExcel()
+                },
+                onShareText = {
+                    if (isPurchase) {
+                        sharePlainText(
+                            context = context,
+                            subject = "GharKhata — Regular Doodh Kharid ($dateLabel)",
+                            body = viewModel.buildDailyMilkPurchaseShareText()
+                        )
+                    } else {
+                        sharePlainText(
+                            context = context,
+                            subject = "GharKhata — Daily Doodh Sales ($dateLabel)",
+                            body = viewModel.buildDailyMilkRegisterShareText()
+                        )
+                    }
                 }
             )
         }
