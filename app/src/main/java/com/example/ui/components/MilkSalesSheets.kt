@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -1097,6 +1098,7 @@ fun CustomerMonthlyMilkBillSheet(
     initialYear: Int,
     initialMonth: Int,
     remainingUdharPaise: Long,
+    totalPaidPaise: Long = 0L,
     buildSummary: (MilkCustomer, Int, Int) -> CustomerMonthlyMilkSummary,
     onDismiss: () -> Unit,
     onWhatsAppBill: (CustomerMonthlyMilkSummary) -> Unit,
@@ -1244,21 +1246,40 @@ fun CustomerMonthlyMilkBillSheet(
                             )
                         }
                     }
-                    if (remainingUdharPaise > 0L) {
+                    if (remainingUdharPaise > 0L || totalPaidPaise > 0L) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        if (totalPaidPaise > 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Kul Jama (Received)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = IndianFormatUtils.formatInr(totalPaidPaise),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = financialColors.income
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Kul Baki Udhar (Lena Hai)",
+                                text = if (remainingUdharPaise > 0L) "Kul Baki Udhar (Lena Hai)" else "Udhar Status",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = financialColors.income
                             )
                             Text(
-                                text = IndianFormatUtils.formatInr(remainingUdharPaise),
+                                text = if (remainingUdharPaise > 0L) IndianFormatUtils.formatInr(remainingUdharPaise) else "Poora Chukta ✓",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = financialColors.income
@@ -1881,14 +1902,11 @@ fun MilkSettleDialog(
     val financialColors = LocalFinancialColors.current
     val isSaleReceived = direction == MilkPaymentDirection.SALE_RECEIVED
     val defaultAmount = remainingPaise.coerceAtLeast(0L)
-    var amountText by remember(partyName, defaultAmount) {
-        mutableStateOf(
-            if (defaultAmount > 0L) IndianFormatUtils.paiseToEditableString(defaultAmount) else ""
-        )
-    }
+    var amountText by remember(partyName, defaultAmount) { mutableStateOf("") }
     var paymentMode by remember { mutableStateOf(PaymentMode.CASH) }
     var note by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val enteredPaise = IndianFormatUtils.parseRupeeInputToPaise(amountText)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1907,7 +1925,10 @@ fun MilkSettleDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (isSaleReceived) financialColors.incomeContainer else financialColors.expenseContainer,
@@ -1940,20 +1961,15 @@ fun MilkSettleDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
+                PartialOrFullSettleControls(
+                    totalBakiPaise = defaultAmount,
+                    amountText = amountText,
+                    onAmountTextChange = {
                         amountText = it
                         errorText = null
                     },
-                    label = { Text(if (isSaleReceived) "Kitna Paisa Aaya (₹)" else "Kitna Paisa Diya (₹)") },
-                    prefix = { Text("₹") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("milk_settle_amount_input")
+                    isReceiving = isSaleReceived,
+                    testTagPrefix = "milk_settle"
                 )
 
                 Row(
@@ -1967,6 +1983,7 @@ fun MilkSettleDialog(
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { paymentMode = mode }
                         ) {
@@ -2017,7 +2034,10 @@ fun MilkSettleDialog(
                 ),
                 modifier = Modifier.testTag("milk_settle_confirm_button")
             ) {
-                Text(if (isSaleReceived) "Save Income" else "Chukta Karein")
+                Text(
+                    text = formatSettleConfirmLabel(isSaleReceived, defaultAmount, enteredPaise),
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

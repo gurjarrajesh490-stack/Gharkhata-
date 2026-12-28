@@ -470,9 +470,16 @@ private fun ShopUdharCard(
                     )
                     Text(
                         text = buildString {
-                            append("${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"}")
-                            if (latestItemsPreview.isNotBlank()) {
-                                append(" · $latestItemsPreview")
+                            if (summary.totalPaidPaise > 0L) {
+                                append("Kul ${IndianFormatUtils.formatInr(summary.totalBoughtPaise)} · Diya ${IndianFormatUtils.formatInr(summary.totalPaidPaise)}")
+                                if (summary.remainingToPayPaise == 0L) {
+                                    append(" · Chukta ✓")
+                                }
+                            } else {
+                                append("${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"}")
+                                if (latestItemsPreview.isNotBlank()) {
+                                    append(" · $latestItemsPreview")
+                                }
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,

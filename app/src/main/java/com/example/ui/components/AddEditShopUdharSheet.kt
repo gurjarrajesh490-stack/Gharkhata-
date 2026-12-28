@@ -662,12 +662,12 @@ fun ShopChuktaDialog(
     onConfirmChukta: (paidAmountPaise: Long, paymentMode: PaymentMode, note: String) -> Unit
 ) {
     val financialColors = LocalFinancialColors.current
-    var amountText by remember(summary.shopName, summary.remainingToPayPaise) {
-        mutableStateOf(IndianFormatUtils.paiseToEditableString(summary.remainingToPayPaise.coerceAtLeast(0L)))
-    }
+    val totalBaki = summary.remainingToPayPaise.coerceAtLeast(0L)
+    var amountText by remember(summary.shopName, totalBaki) { mutableStateOf("") }
     var paymentMode by remember { mutableStateOf(PaymentMode.UPI) }
     var note by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val enteredPaise = IndianFormatUtils.parseRupeeInputToPaise(amountText)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -688,28 +688,41 @@ fun ShopChuktaDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Kul Baki: ${IndianFormatUtils.formatInr(summary.remainingToPayPaise)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = financialColors.expense
-                )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = financialColors.expenseContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "Kul Baki: ${IndianFormatUtils.formatInr(totalBaki)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = financialColors.onExpenseContainer
+                        )
+                        if (summary.totalPaidPaise > 0L) {
+                            Text(
+                                text = "Total Saman ${IndianFormatUtils.formatInr(summary.totalBoughtPaise)} · Pehle Diya ${IndianFormatUtils.formatInr(summary.totalPaidPaise)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = financialColors.onExpenseContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
 
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
+                PartialOrFullSettleControls(
+                    totalBakiPaise = totalBaki,
+                    amountText = amountText,
+                    onAmountTextChange = {
                         amountText = it
                         errorText = null
                     },
-                    label = { Text("Chukta Amount (₹)") },
-                    prefix = { Text("₹") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("shop_chukta_amount_input")
+                    isReceiving = false,
+                    testTagPrefix = "shop_chukta"
                 )
 
                 Row(
@@ -731,7 +744,7 @@ fun ShopChuktaDialog(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("Note (Optional)") },
-                    placeholder = { Text("e.g. Full payment done") },
+                    placeholder = { Text("e.g. Partial ya full payment") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -775,7 +788,10 @@ fun ShopChuktaDialog(
                 ),
                 modifier = Modifier.testTag("confirm_shop_chukta_button")
             ) {
-                Text("Chukta Karein", fontWeight = FontWeight.Bold)
+                Text(
+                    text = formatSettleConfirmLabel(false, totalBaki, enteredPaise),
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

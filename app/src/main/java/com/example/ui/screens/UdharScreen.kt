@@ -765,9 +765,13 @@ private fun CustomerUdharCard(
                     )
                     Text(
                         text = buildString {
-                            append("${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"}")
-                            if (summary.customerPhone.isNotBlank()) {
-                                append(" · ${summary.customerPhone}")
+                            if (summary.totalGavePaise > 0L && summary.totalGotPaise > 0L) {
+                                append("Diya ${IndianFormatUtils.formatInr(summary.totalGavePaise)} · Aaya ${IndianFormatUtils.formatInr(summary.totalGotPaise)}")
+                            } else {
+                                append("${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"}")
+                                if (summary.customerPhone.isNotBlank()) {
+                                    append(" · ${summary.customerPhone}")
+                                }
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -1139,7 +1143,11 @@ private fun SyncedShopTotalCard(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Saman ke liye tap karein",
+                    text = if (summary.totalPaidPaise > 0L) {
+                        "Kul ${IndianFormatUtils.formatInr(summary.totalBoughtPaise)} · Diya ${IndianFormatUtils.formatInr(summary.totalPaidPaise)}"
+                    } else {
+                        "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Saman ke liye tap karein"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1290,7 +1298,11 @@ private fun SyncedMilkUdharCard(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Bill ke liye tap karein",
+                    text = if (summary.totalSettledPaise > 0L) {
+                        "Kul ${IndianFormatUtils.formatInr(summary.totalBilledPaise)} · ${if (isSale) "Jama" else "Diya"} ${IndianFormatUtils.formatInr(summary.totalSettledPaise)}"
+                    } else {
+                        "Total ${summary.entryCount} ${if (summary.entryCount == 1) "entry" else "entries"} · Bill ke liye tap karein"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -497,7 +497,9 @@ data class DailyMilkCustomerRow(
     val monthTotalAmountPaise: Long,
     val monthPresentDays: Int,
     val monthAbsentDays: Int,
-    val udharRemainingPaise: Long = 0L
+    val udharRemainingPaise: Long = 0L,
+    val udharBilledPaise: Long = 0L,
+    val udharPaidPaise: Long = 0L
 )
 
 data class CustomerMonthlyMilkSummary(
@@ -575,7 +577,9 @@ data class DailyMilkPurchaseRow(
     val monthTotalAmountPaise: Long,
     val monthPresentDays: Int,
     val monthAbsentDays: Int,
-    val udharRemainingPaise: Long = 0L
+    val udharRemainingPaise: Long = 0L,
+    val udharBilledPaise: Long = 0L,
+    val udharPaidPaise: Long = 0L
 )
 
 data class VendorMonthlyMilkPurchaseSummary(

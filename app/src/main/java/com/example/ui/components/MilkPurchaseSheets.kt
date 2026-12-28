@@ -1031,6 +1031,7 @@ fun VendorMonthlyMilkPurchaseBillSheet(
     initialYear: Int,
     initialMonth: Int,
     remainingUdharPaise: Long,
+    totalPaidPaise: Long = 0L,
     buildSummary: (MilkPurchasePlan, Int, Int) -> VendorMonthlyMilkPurchaseSummary,
     onDismiss: () -> Unit,
     onShareExcel: (VendorMonthlyMilkPurchaseSummary) -> Unit,
@@ -1180,24 +1181,43 @@ fun VendorMonthlyMilkPurchaseBillSheet(
                         }
                     }
 
-                    if (remainingUdharPaise > 0L) {
+                    if (remainingUdharPaise > 0L || totalPaidPaise > 0L) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                        if (totalPaidPaise > 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Kul Diya (Paid)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = IndianFormatUtils.formatInr(totalPaidPaise),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = financialColors.income
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Kul Baki Udhar (Dena Hai)",
+                                text = if (remainingUdharPaise > 0L) "Kul Baki Udhar (Dena Hai)" else "Udhar Status",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = financialColors.expense
+                                color = if (remainingUdharPaise > 0L) financialColors.expense else financialColors.income
                             )
                             Text(
-                                text = IndianFormatUtils.formatInr(remainingUdharPaise),
+                                text = if (remainingUdharPaise > 0L) IndianFormatUtils.formatInr(remainingUdharPaise) else "Poora Chukta ✓",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = financialColors.expense
+                                color = if (remainingUdharPaise > 0L) financialColors.expense else financialColors.income
                             )
                         }
                     }

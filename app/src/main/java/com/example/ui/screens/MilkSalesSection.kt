@@ -1116,11 +1116,21 @@ private fun MilkCustomerDailyCard(
                                     fontWeight = FontWeight.Bold,
                                     color = financialColors.income
                                 )
+                                if (row.udharPaidPaise > 0L) {
+                                    Text(
+                                        text = "Kul ${IndianFormatUtils.formatInr(row.udharBilledPaise)} · Jama ${IndianFormatUtils.formatInr(row.udharPaidPaise)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = financialColors.onIncomeContainer.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             Surface(
                                 shape = RoundedCornerShape(100.dp),
                                 color = financialColors.income,
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(100.dp))
                                     .clickable(onClick = onReceivePayment)
                                     .testTag("milk_customer_paisa_aaya_${customer.id}")
@@ -1144,6 +1154,34 @@ private fun MilkCustomerDailyCard(
                                     )
                                 }
                             }
+                        }
+                    }
+                } else if (row.udharPaidPaise > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = financialColors.incomeContainer.copy(alpha = 0.4f),
+                        border = BorderStroke(1.dp, financialColors.income.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Poora Chukta ✓",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = financialColors.income
+                            )
+                            Text(
+                                text = "Jama ${IndianFormatUtils.formatInr(row.udharPaidPaise)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = financialColors.onIncomeContainer
+                            )
                         }
                     }
                 }

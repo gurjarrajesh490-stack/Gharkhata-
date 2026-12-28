@@ -630,22 +630,47 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun settleCustomerUdhar(summary: CustomerUdharSummary) {
-        if (summary.netBalancePaise == 0L) return
+    fun settleCustomerUdhar(
+        summary: CustomerUdharSummary,
+        paidAmountPaise: Long = abs(summary.netBalancePaise),
+        note: String = ""
+    ) {
+        val currentRemaining = abs(summary.netBalancePaise)
+        val safeAmount = paidAmountPaise.coerceAtLeast(0L)
+        if (currentRemaining == 0L || safeAmount <= 0L) return
         val today = IndianFormatUtils.todayYmd()
-        val settleType = if (summary.netBalancePaise > 0L) UdharType.GOT else UdharType.GAVE
-        val settleAmount = abs(summary.netBalancePaise)
-        saveUdharEntry(
-            existingId = 0L,
-            customerName = summary.customerName,
-            customerPhone = summary.customerPhone,
-            type = settleType,
-            amountPaise = settleAmount,
-            year = today.year,
-            month = today.month,
-            day = today.day,
-            note = "Hisab Chukta (Settled)"
-        )
+        val isReceiving = summary.netBalancePaise > 0L
+        val settleType = if (isReceiving) UdharType.GOT else UdharType.GAVE
+        val remainingAfter = currentRemaining - safeAmount
+        val isFullSettle = remainingAfter <= 0L
+        val defaultNote = when {
+            isFullSettle -> "Hisab Chukta (Poora)"
+            isReceiving -> "Partial Payment Aaya (Baki ${IndianFormatUtils.formatInr(remainingAfter)})"
+            else -> "Partial Payment Diya (Baki ${IndianFormatUtils.formatInr(remainingAfter)})"
+        }
+        viewModelScope.launch {
+            repository.saveUdharEntry(
+                UdharEntry(
+                    id = 0L,
+                    customerName = summary.customerName.trim(),
+                    customerPhone = summary.customerPhone.trim(),
+                    type = settleType,
+                    amountPaise = safeAmount,
+                    year = today.year,
+                    month = today.month,
+                    day = today.day,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(today.year, today.month, today.day),
+                    note = note.trim().ifBlank { defaultNote }
+                )
+            )
+            val actionWord = if (isReceiving) "Paisa Aaya" else "Paisa Diya"
+            val tail = when {
+                remainingAfter == 0L -> "Poora Chukta ✓"
+                remainingAfter > 0L -> "Baki ${IndianFormatUtils.formatInr(remainingAfter)}"
+                else -> "Advance ${IndianFormatUtils.formatInr(abs(remainingAfter))}"
+            }
+            _events.emit("$actionWord ${IndianFormatUtils.formatInr(safeAmount)} (${summary.customerName}) · $tail")
+        }
     }
 
     fun saveCategoryBudget(category: HouseholdCategory, monthlyLimitPaise: Long) {
@@ -1110,20 +1135,43 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val safeAmount = paidAmountPaise.coerceAtLeast(0L)
         if (safeAmount <= 0L) return
         val today = IndianFormatUtils.todayYmd()
-        val isFullSettle = safeAmount >= summary.remainingToPayPaise && summary.remainingToPayPaise > 0L
-        saveShopUdharEntry(
-            existingId = 0L,
-            shopName = summary.shopName,
-            shopPhone = summary.shopPhone,
-            type = ShopUdharType.PAID,
-            itemName = if (isFullSettle) "Udhar Chukta (Full Payment)" else "Udhar Payment",
-            amountPaise = safeAmount,
-            year = today.year,
-            month = today.month,
-            day = today.day,
-            note = note.trim().ifBlank { if (isFullSettle) "Dukan ka hisab chukta kiya" else "Dukan payment diya" },
-            paymentMode = paymentMode
-        )
+        val remainingAfter = summary.remainingToPayPaise - safeAmount
+        val isFullSettle = remainingAfter <= 0L && summary.remainingToPayPaise > 0L
+        val itemLabel = if (isFullSettle) "Udhar Chukta (Full Payment)" else "Udhar Payment (Partial)"
+        val resolvedNote = note.trim().ifBlank {
+            when {
+                isFullSettle -> "Dukan ka poora hisab chukta kiya"
+                remainingAfter > 0L -> "Kuch payment diya (Baki ${IndianFormatUtils.formatInr(remainingAfter)})"
+                else -> "Dukan payment diya"
+            }
+        }
+        viewModelScope.launch {
+            repository.saveShopUdharEntry(
+                entry = ShopUdharEntry(
+                    id = 0L,
+                    shopName = summary.shopName.trim(),
+                    shopPhone = summary.shopPhone.trim(),
+                    type = ShopUdharType.PAID,
+                    itemName = itemLabel,
+                    amountPaise = safeAmount,
+                    year = today.year,
+                    month = today.month,
+                    day = today.day,
+                    dateMillis = IndianFormatUtils.ymdToUtcMillis(today.year, today.month, today.day),
+                    note = resolvedNote
+                ),
+                paymentMode = paymentMode,
+                autoRecordExpense = true
+            )
+            val tail = when {
+                remainingAfter == 0L -> "Poora Chukta ✓"
+                remainingAfter > 0L -> "Baki ${IndianFormatUtils.formatInr(remainingAfter)}"
+                else -> "Advance ${IndianFormatUtils.formatInr(abs(remainingAfter))}"
+            }
+            _events.emit(
+                "Dukan Payment ${IndianFormatUtils.formatInr(safeAmount)} (${summary.shopName}) · $tail · Kharcha me save!"
+            )
+        }
     }
 
     fun buildShopUdharShareText(summary: ShopUdharSummary): String {
@@ -1476,7 +1524,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     ) {
         val safeAmount = receivedAmountPaise.coerceAtLeast(0L)
         if (safeAmount <= 0L || customerName.isBlank()) return
+        val currentRemaining = getCustomerRemainingUdharPaise(customerId)
+        val remainingAfter = currentRemaining - safeAmount
         val today = IndianFormatUtils.todayYmd()
+        val resolvedNote = note.trim().ifBlank {
+            when {
+                currentRemaining > 0L && remainingAfter == 0L -> "Poora payment mila"
+                remainingAfter > 0L -> "Kuch mila (Baki ${IndianFormatUtils.formatInr(remainingAfter)})"
+                else -> "Milk payment mila"
+            }
+        }
         viewModelScope.launch {
             repository.recordMilkPayment(
                 direction = MilkPaymentDirection.SALE_RECEIVED,
@@ -1487,10 +1544,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 year = today.year,
                 month = today.month,
                 day = today.day,
-                note = note
+                note = resolvedNote
             )
+            val tail = when {
+                remainingAfter == 0L -> "Poora Chukta ✓"
+                remainingAfter > 0L -> "Baki ${IndianFormatUtils.formatInr(remainingAfter)}"
+                else -> "Advance ${IndianFormatUtils.formatInr(abs(remainingAfter))}"
+            }
             _events.emit(
-                "Paisa Aaya ${IndianFormatUtils.formatInr(safeAmount)} ($customerName) · Income (Kamai) me auto-save ho gaya!"
+                "Paisa Aaya ${IndianFormatUtils.formatInr(safeAmount)} ($customerName) · $tail · Income me save!"
             )
         }
     }
@@ -1504,7 +1566,16 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     ) {
         val safeAmount = paidAmountPaise.coerceAtLeast(0L)
         if (safeAmount <= 0L || vendorName.isBlank()) return
+        val currentRemaining = getVendorRemainingUdharPaise(planId)
+        val remainingAfter = currentRemaining - safeAmount
         val today = IndianFormatUtils.todayYmd()
+        val resolvedNote = note.trim().ifBlank {
+            when {
+                currentRemaining > 0L && remainingAfter == 0L -> "Poora hisab chukta"
+                remainingAfter > 0L -> "Kuch diya (Baki ${IndianFormatUtils.formatInr(remainingAfter)})"
+                else -> "Milk payment diya"
+            }
+        }
         viewModelScope.launch {
             repository.recordMilkPayment(
                 direction = MilkPaymentDirection.PURCHASE_PAID,
@@ -1515,10 +1586,15 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 year = today.year,
                 month = today.month,
                 day = today.day,
-                note = note
+                note = resolvedNote
             )
+            val tail = when {
+                remainingAfter == 0L -> "Poora Chukta ✓"
+                remainingAfter > 0L -> "Baki ${IndianFormatUtils.formatInr(remainingAfter)}"
+                else -> "Advance ${IndianFormatUtils.formatInr(abs(remainingAfter))}"
+            }
             _events.emit(
-                "Chukta ${IndianFormatUtils.formatInr(safeAmount)} ($vendorName) · Kharcha (Hisab) me auto-save ho gaya!"
+                "Chukta ${IndianFormatUtils.formatInr(safeAmount)} ($vendorName) · $tail · Kharcha me save!"
             )
         }
     }
@@ -1592,6 +1668,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         return billed - paid
     }
 
+    fun getCustomerTotalPaidPaise(customerId: Long): Long {
+        return uiState.value.allMilkPayments
+            .filter { it.direction == MilkPaymentDirection.SALE_RECEIVED && it.partyId == customerId }
+            .sumOf { it.amountPaise }
+    }
+
     fun getCustomerMonthReceivedPaise(customerId: Long, year: Int, month: Int): Long {
         return uiState.value.allMilkPayments
             .filter {
@@ -1612,6 +1694,12 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             .filter { it.direction == MilkPaymentDirection.PURCHASE_PAID && it.partyId == planId }
             .sumOf { it.amountPaise }
         return billed - paid
+    }
+
+    fun getVendorTotalPaidPaise(planId: Long): Long {
+        return uiState.value.allMilkPayments
+            .filter { it.direction == MilkPaymentDirection.PURCHASE_PAID && it.partyId == planId }
+            .sumOf { it.amountPaise }
     }
 
     fun getVendorMonthPaidPaise(planId: Long, year: Int, month: Int): Long {
@@ -1943,7 +2031,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 monthTotalAmountPaise = monthPresent.sumOf { it.totalAmountPaise },
                 monthPresentDays = monthPresent.size,
                 monthAbsentDays = monthAbsent.size,
-                udharRemainingPaise = billedAllTime - paidAllTime
+                udharRemainingPaise = billedAllTime - paidAllTime,
+                udharBilledPaise = billedAllTime,
+                udharPaidPaise = paidAllTime
             )
         }
 
@@ -2264,7 +2354,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 monthTotalAmountPaise = monthDelivered.sumOf { it.totalAmountPaise },
                 monthPresentDays = monthDelivered.size,
                 monthAbsentDays = monthAbsentCount,
-                udharRemainingPaise = billedAllTime - paidAllTime
+                udharRemainingPaise = billedAllTime - paidAllTime,
+                udharBilledPaise = billedAllTime,
+                udharPaidPaise = paidAllTime
             )
         }
         val purchaseDeliveredToday = purchaseEntriesForDateByPlan.values.filter { it.status == MilkSaleStatus.DELIVERED }

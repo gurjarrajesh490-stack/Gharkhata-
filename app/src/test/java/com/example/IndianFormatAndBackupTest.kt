@@ -921,7 +921,44 @@ class IndianFormatAndBackupTest {
         assertTrue(dailyPurchaseCsv.contains("Kisan Dairy (Buffalo Milk)"))
         assertTrue(dailyPurchaseCsv.contains("₹130"))
     }
+
+    @Test
+    fun partialSettlementMath_handlesPartialFullAndAdvance() {
+        // 2400 total baki, 1200 paid => 1200 remaining
+        assertEquals(
+            120_000L,
+            com.example.ui.components.computeRemainingAfterPayment(240_000L, 120_000L)
+        )
+        // 2400 total baki, 2400 paid => 0 remaining (poora chukta)
+        assertEquals(
+            0L,
+            com.example.ui.components.computeRemainingAfterPayment(240_000L, 240_000L)
+        )
+        // 2400 total baki, 2600 paid => -200 (advance jama)
+        assertEquals(
+            -20_000L,
+            com.example.ui.components.computeRemainingAfterPayment(240_000L, 260_000L)
+        )
+        // Confirm labels adapt cleanly
+        assertEquals(
+            "Poora Chukta",
+            com.example.ui.components.formatSettleConfirmLabel(true, 240_000L, 240_000L)
+        )
+        assertEquals(
+            "Save ₹1,200",
+            com.example.ui.components.formatSettleConfirmLabel(true, 240_000L, 120_000L)
+        )
+        assertEquals(
+            "Save Advance",
+            com.example.ui.components.formatSettleConfirmLabel(false, 240_000L, 260_000L)
+        )
+        assertEquals(
+            "Save Income",
+            com.example.ui.components.formatSettleConfirmLabel(true, 240_000L, null)
+        )
+        assertEquals(
+            "Chukta Karein",
+            com.example.ui.components.formatSettleConfirmLabel(false, 240_000L, 0L)
+        )
+    }
 }
-
-
-

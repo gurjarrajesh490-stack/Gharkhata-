@@ -82,6 +82,7 @@ import com.example.model.PeriodMode
 import com.example.model.ShopUdharEntry
 import com.example.model.ShopUdharSummary
 import com.example.model.ShopUdharType
+import com.example.model.CustomerUdharSummary
 import com.example.model.UdharEntry
 import com.example.model.UdharSubTab
 import com.example.model.UdharType
@@ -95,6 +96,7 @@ import com.example.ui.components.AddEditUdharSheet
 import com.example.ui.components.AddPastMilkRecordSheet
 import com.example.ui.components.ConfirmPurchasePaymentSheet
 import com.example.ui.components.CustomerMonthlyMilkBillSheet
+import com.example.ui.components.CustomerUdharSettleDialog
 import com.example.ui.components.EditDailyMilkPurchaseSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
 import com.example.ui.components.MilkSettleDialog
@@ -223,6 +225,7 @@ fun GharKhataApp(
     var prefillShopPhone by remember { mutableStateOf("") }
     var prefillShopType by remember { mutableStateOf(ShopUdharType.BOUGHT) }
     var chuktaShopTarget by remember { mutableStateOf<ShopUdharSummary?>(null) }
+    var settleCustomerTarget by remember { mutableStateOf<CustomerUdharSummary?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -813,7 +816,7 @@ fun GharKhataApp(
                                 editingUdhar = entry
                                 showUdharSheet = true
                             },
-                            onSettleCustomer = viewModel::settleCustomerUdhar,
+                            onSettleCustomer = { customer -> settleCustomerTarget = customer },
                             onSendWhatsAppReminder = { customer ->
                                 WhatsAppHelper.sendWhatsAppReminder(
                                     context = context,
@@ -1325,6 +1328,7 @@ fun GharKhataApp(
                 initialYear = uiState.milkSelectedDate.year,
                 initialMonth = uiState.milkSelectedDate.month,
                 remainingUdharPaise = viewModel.getCustomerRemainingUdharPaise(customer.id),
+                totalPaidPaise = viewModel.getCustomerTotalPaidPaise(customer.id),
                 buildSummary = viewModel::buildCustomerMonthlyMilkSummary,
                 onDismiss = { billMilkCustomer = null },
                 onWhatsAppBill = { summary ->
@@ -1456,6 +1460,21 @@ fun GharKhataApp(
             )
         }
 
+        settleCustomerTarget?.let { customer ->
+            CustomerUdharSettleDialog(
+                summary = customer,
+                onDismiss = { settleCustomerTarget = null },
+                onConfirm = { amountPaise, note ->
+                    viewModel.settleCustomerUdhar(
+                        summary = customer,
+                        paidAmountPaise = amountPaise,
+                        note = note
+                    )
+                    settleCustomerTarget = null
+                }
+            )
+        }
+
         if (showMilkPurchasePlanSheet) {
             AddEditMilkPurchasePlanSheet(
                 editingPlan = editingMilkPurchasePlan,
@@ -1523,6 +1542,7 @@ fun GharKhataApp(
                 initialYear = uiState.milkPurchaseSelectedDate.year,
                 initialMonth = uiState.milkPurchaseSelectedDate.month,
                 remainingUdharPaise = viewModel.getVendorRemainingUdharPaise(plan.id),
+                totalPaidPaise = viewModel.getVendorTotalPaidPaise(plan.id),
                 buildSummary = viewModel::buildVendorMonthlyMilkPurchaseSummary,
                 onDismiss = { billMilkVendorPlan = null },
                 onShareExcel = shareVendorExcel,
