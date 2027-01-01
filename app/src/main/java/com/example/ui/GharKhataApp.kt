@@ -99,7 +99,10 @@ import com.example.ui.components.CustomerMonthlyMilkBillSheet
 import com.example.ui.components.CustomerUdharSettleDialog
 import com.example.ui.components.EditDailyMilkPurchaseSheet
 import com.example.ui.components.EditDailyMilkSaleSheet
+import com.example.ui.components.MilkMonthShareSheet
+import com.example.ui.components.MilkMonthShareStats
 import com.example.ui.components.MilkSettleDialog
+import com.example.ui.components.MilkShareFileFormat
 import com.example.ui.components.MilkShareFormatSheet
 import com.example.ui.components.ShareKharchaSelectorSheet
 import com.example.ui.components.ShopChuktaDialog
@@ -133,6 +136,26 @@ private data class MilkSettleTarget(
     val partyName: String,
     val remainingPaise: Long
 )
+
+private sealed interface MilkPartyShareTarget {
+    val format: MilkShareFileFormat
+    val baseYear: Int
+    val baseMonth: Int
+
+    data class Customer(
+        val customer: MilkCustomer,
+        override val format: MilkShareFileFormat,
+        override val baseYear: Int,
+        override val baseMonth: Int
+    ) : MilkPartyShareTarget
+
+    data class Vendor(
+        val plan: MilkPurchasePlan,
+        override val format: MilkShareFileFormat,
+        override val baseYear: Int,
+        override val baseMonth: Int
+    ) : MilkPartyShareTarget
+}
 
 private data class NavDestination(
     val tab: AppTab,
@@ -218,6 +241,7 @@ fun GharKhataApp(
     var billMilkVendorPlan by remember { mutableStateOf<MilkPurchasePlan?>(null) }
     var settleMilkTarget by remember { mutableStateOf<MilkSettleTarget?>(null) }
     var shareMilkDayMode by remember { mutableStateOf<MilkSubTab?>(null) }
+    var milkPartyShareTarget by remember { mutableStateOf<MilkPartyShareTarget?>(null) }
 
     var showShopUdharSheet by remember { mutableStateOf(false) }
     var editingShopUdhar by remember { mutableStateOf<ShopUdharEntry?>(null) }
@@ -717,21 +741,19 @@ fun GharKhataApp(
                                 pastRecordMilkCustomer = customer
                             },
                             onShareMilkCustomerExcel = { customer ->
-                                shareCustomerExcel(
-                                    viewModel.buildCustomerMonthlyMilkSummary(
-                                        customer = customer,
-                                        year = uiState.milkSelectedDate.year,
-                                        month = uiState.milkSelectedDate.month
-                                    )
+                                milkPartyShareTarget = MilkPartyShareTarget.Customer(
+                                    customer = customer,
+                                    format = MilkShareFileFormat.EXCEL,
+                                    baseYear = uiState.milkSelectedDate.year,
+                                    baseMonth = uiState.milkSelectedDate.month
                                 )
                             },
                             onShareMilkCustomerPdf = { customer ->
-                                shareCustomerPdf(
-                                    viewModel.buildCustomerMonthlyMilkSummary(
-                                        customer = customer,
-                                        year = uiState.milkSelectedDate.year,
-                                        month = uiState.milkSelectedDate.month
-                                    )
+                                milkPartyShareTarget = MilkPartyShareTarget.Customer(
+                                    customer = customer,
+                                    format = MilkShareFileFormat.PDF,
+                                    baseYear = uiState.milkSelectedDate.year,
+                                    baseMonth = uiState.milkSelectedDate.month
                                 )
                             },
                             onSettleMilkCustomerUdhar = { customer, remaining ->
@@ -771,21 +793,19 @@ fun GharKhataApp(
                                 billMilkVendorPlan = plan
                             },
                             onShareMilkVendorExcel = { plan ->
-                                shareVendorExcel(
-                                    viewModel.buildVendorMonthlyMilkPurchaseSummary(
-                                        plan = plan,
-                                        year = uiState.milkPurchaseSelectedDate.year,
-                                        month = uiState.milkPurchaseSelectedDate.month
-                                    )
+                                milkPartyShareTarget = MilkPartyShareTarget.Vendor(
+                                    plan = plan,
+                                    format = MilkShareFileFormat.EXCEL,
+                                    baseYear = uiState.milkPurchaseSelectedDate.year,
+                                    baseMonth = uiState.milkPurchaseSelectedDate.month
                                 )
                             },
                             onShareMilkVendorPdf = { plan ->
-                                shareVendorPdf(
-                                    viewModel.buildVendorMonthlyMilkPurchaseSummary(
-                                        plan = plan,
-                                        year = uiState.milkPurchaseSelectedDate.year,
-                                        month = uiState.milkPurchaseSelectedDate.month
-                                    )
+                                milkPartyShareTarget = MilkPartyShareTarget.Vendor(
+                                    plan = plan,
+                                    format = MilkShareFileFormat.PDF,
+                                    baseYear = uiState.milkPurchaseSelectedDate.year,
+                                    baseMonth = uiState.milkPurchaseSelectedDate.month
                                 )
                             },
                             onSettleMilkVendorUdhar = { plan, remaining ->
@@ -1604,6 +1624,68 @@ fun GharKhataApp(
                     }
                 }
             )
+        }
+
+        milkPartyShareTarget?.let { target ->
+            when (target) {
+                is MilkPartyShareTarget.Customer -> {
+                    MilkMonthShareSheet(
+                        partyName = target.customer.customerName,
+                        unitLabel = target.customer.unitLabel,
+                        format = target.format,
+                        baseYear = target.baseYear,
+                        baseMonth = target.baseMonth,
+                        loadMonthStats = { year, month ->
+                            val s = viewModel.buildCustomerMonthlyMilkSummary(target.customer, year, month)
+                            MilkMonthShareStats(
+                                totalEntries = s.entries.size,
+                                presentDays = s.presentDays,
+                                absentDays = s.absentDays,
+                                totalQuantity = s.totalQuantity,
+                                totalAmountPaise = s.totalAmountPaise
+                            )
+                        },
+                        onDismiss = { milkPartyShareTarget = null },
+                        onConfirmShare = { year, month ->
+                            val summary = viewModel.buildCustomerMonthlyMilkSummary(target.customer, year, month)
+                            if (target.format == MilkShareFileFormat.PDF) {
+                                shareCustomerPdf(summary)
+                            } else {
+                                shareCustomerExcel(summary)
+                            }
+                        }
+                    )
+                }
+
+                is MilkPartyShareTarget.Vendor -> {
+                    MilkMonthShareSheet(
+                        partyName = target.plan.vendorName,
+                        unitLabel = target.plan.unitLabel,
+                        format = target.format,
+                        baseYear = target.baseYear,
+                        baseMonth = target.baseMonth,
+                        loadMonthStats = { year, month ->
+                            val s = viewModel.buildVendorMonthlyMilkPurchaseSummary(target.plan, year, month)
+                            MilkMonthShareStats(
+                                totalEntries = s.entries.size,
+                                presentDays = s.presentDays,
+                                absentDays = s.absentDays,
+                                totalQuantity = s.totalQuantity,
+                                totalAmountPaise = s.totalAmountPaise
+                            )
+                        },
+                        onDismiss = { milkPartyShareTarget = null },
+                        onConfirmShare = { year, month ->
+                            val summary = viewModel.buildVendorMonthlyMilkPurchaseSummary(target.plan, year, month)
+                            if (target.format == MilkShareFileFormat.PDF) {
+                                shareVendorPdf(summary)
+                            } else {
+                                shareVendorExcel(summary)
+                            }
+                        }
+                    )
+                }
+            }
         }
 
         settleMilkTarget?.let { target ->

@@ -961,4 +961,12 @@ class IndianFormatAndBackupTest {
             com.example.ui.components.formatSettleConfirmLabel(false, 240_000L, 0L)
         )
     }
+
+    @Test
+    fun monthShareStepping_handlesYearRollover() {
+        assertEquals(Pair(2026, 12), com.example.ui.components.previousMonthOf(2027, 1))
+        assertEquals(Pair(2026, 11), com.example.ui.components.previousMonthOf(2026, 12))
+        assertEquals(Pair(2027, 1), com.example.ui.components.stepMonth(2026, 12, 1))
+        assertEquals(Pair(2026, 1), com.example.ui.components.stepMonth(2026, 12, -11))
+    }
 }
